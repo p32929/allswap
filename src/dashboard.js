@@ -9,15 +9,20 @@ const c = (code, s) => `${ESC}${code}m${s}${ESC}0m`;
 const dim = (s) => c(2, s), bold = (s) => c(1, s), green = (s) => c(32, s), yellow = (s) => c(33, s), red = (s) => c(31, s), cyan = (s) => c(36, s);
 
 export const visLen = (s) => s.replace(/\x1b\[[0-9;]*m/g, '').length;
-export const fit = (s, w) => { // pad or cut to exactly w visible chars (cuts plain text only)
+export const fit = (s, w) => { // pad or cut to exactly w visible chars, keeping colors
   const n = visLen(s);
   if (n <= w) return s + ' '.repeat(w - n);
-  const plain = s.replace(/\x1b\[[0-9;]*m/g, '');
-  return plain.slice(0, Math.max(0, w - 1)) + '…';
+  let out = '', seen = 0;
+  for (const part of s.split(/(\x1b\[[0-9;]*m)/)) {
+    if (part.startsWith('\x1b[')) { out += part; continue; }
+    const take = part.slice(0, Math.max(0, w - 1 - seen));
+    out += take; seen += take.length;
+  }
+  return out + '…' + `${ESC}0m`;
 };
 const tint = (pct) => (pct >= 50 ? green : pct >= 20 ? yellow : red);
 export function bar(pct, width = 10) {
-  const full = Math.round((Math.max(0, Math.min(100, pct)) / 100) * width);
+  const full = Math.floor((Math.max(0, Math.min(100, pct)) / 100) * width);
   return green('█'.repeat(full)) + red('█'.repeat(width - full)); // green = left, red = used
 }
 

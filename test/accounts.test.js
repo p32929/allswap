@@ -52,5 +52,6 @@ test('dashboard bar and fit', () => {
   assert.equal(visLen(bar(70)), 10);
   assert.equal(visLen(bar(0)), 10);
   assert.equal(visLen(fit('\x1b[32mhi\x1b[0m', 5)), 5);
-  assert.equal(fit('abcdef', 4), 'abc…');
+  assert.equal(visLen(fit('abcdef', 4)), 4);
+  assert.match(fit('\x1b[32mabcdef\x1b[0m', 4), /^\x1b\[32mabc/); // cutting keeps colors
 });
