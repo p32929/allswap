@@ -3,6 +3,8 @@ import readline from 'node:readline';
 import * as use from './usage.js';
 import * as auto from './auto.js';
 import { notify } from './notify.js';
+import * as upd from './update.js';
+import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
 const ESC = '\x1b[';
@@ -64,7 +66,7 @@ export async function dashboard(api) {
   const out = process.stdout;
   let groups = [], rows = [], sel = 0, top = 0, msg = null, ask = null, pending = 0, quitting = false;
   const fetches = new Set();
-  let autoTimer = null, ticking = false;
+  let autoTimer = null, ticking = false, update = upd.available();
   const abort = new AbortController();
 
   function reload() { // accounts, live login and running processes for every tool
@@ -102,7 +104,7 @@ export async function dashboard(api) {
     const lines = [];
     const terminal = auto.lockHolder() !== null; // `aswap auto` in a terminal owns the engine
     const tag = terminal ? green('AUTO ON (running in terminal)') : auto.readSettings().auto ? green('AUTO ON') : dim('AUTO OFF');
-    const right = `${tag}  ${pending ? dim('refreshing usage…') : dim('r refresh')}`;
+    const right = `${update ? `${yellow(`update ${update} available · u`)}  ` : ''}${tag}  ${pending ? dim('refreshing usage…') : dim('r refresh')}`;
     const left = ` ${bold('aswap')} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`;
     lines.push(fit(left, W - visLen(right) - 1) + right + ' ');
     lines.push(dim('─'.repeat(W)));
@@ -144,13 +146,14 @@ export async function dashboard(api) {
     const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
     lines.push(fit(m, W));
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('t', 'auto'), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
+    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('t', 'auto'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
   // ?1007l: stop the terminal turning mouse-wheel scrolls into ↑/↓ keys (only the keys move the selection)
-  const enter = () => { out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l`); process.stdin.setRawMode(true); process.stdin.resume(); };
-  const leave = () => { process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?1007h${ESC}?25h${ESC}?1049l`); };
+  let left = false;
+  const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l`); process.stdin.setRawMode(true); process.stdin.resume(); };
+  const leave = () => { if (left) return; left = true; process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?1007h${ESC}?25h${ESC}?1049l`); };
 
   // Run a command whose console output becomes the status line.
   async function quiet(fn) {
@@ -198,6 +201,18 @@ export async function dashboard(api) {
     refreshUsage(g);
   }
 
+  // Update: leave the dashboard, run npm with the terminal attached, then ask for a restart.
+  async function upgrade() {
+    quitting = true; // no more redraws on the normal screen
+    leave();
+    console.log(`\n${bold('Updating aswap')} ${dim(`npm i -g ${upd.NAME}@latest`)}\n`);
+    const r = spawnSync('npm', ['i', '-g', `${upd.NAME}@latest`], { stdio: 'inherit', shell: process.platform === 'win32' }); // npm.cmd on Windows
+    console.log(r.status === 0 ? green(`\nUpdated. Restart aswap to use ${update}.`) : red(`\nUpdate failed (${r.error?.message ?? `exit ${r.status}`}). Try: npm i -g ${upd.NAME}@latest`));
+    console.log(dim('\nPress any key to exit'));
+    process.stdin.setRawMode(true); process.stdin.resume();
+    await new Promise((res) => process.stdin.once('keypress', res));
+  }
+
   // Shown while reload() reads every tool's login (Keychain lookups take a moment).
   const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`· ${text}`)}`);
 
@@ -208,6 +223,7 @@ export async function dashboard(api) {
   const onResize = () => draw();
   out.on('resize', onResize);
   refreshUsage();
+  upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
   if (auto.readSettings().auto && !auto.lockHolder()) autoStart();
 
   let busy = false;
@@ -226,6 +242,7 @@ export async function dashboard(api) {
         else if (key.name === 'q' || key.name === 'escape') return quit();
         else if (key.name === 'r') { reload(); refreshUsage(); }
         else if (key.name === 't') autoToggle();
+        else if (key.name === 'u' && update) { await upgrade(); return quit(); }
         else if (key.name === 'a' || (key.name === 'return' && r?.kind === 'add')) await add(r.g);
         else if (key.name === 'return' && r?.kind === 'account') {
           await quiet(() => api.commands.switch(r.g.p, String(r.s.number)));

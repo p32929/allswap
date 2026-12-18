@@ -24,6 +24,7 @@ import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 import { runAuto } from './auto.js';
+import * as upd from './update.js';
 
 const providers = { claude, agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes, omi, neuron, kiro, cursor, ob1 };
 // A provider with `platforms` (e.g. ['darwin']) only works there; without it, everywhere.
@@ -324,6 +325,8 @@ export async function main(argv) {
   if (!supported(p)) throw new Error(`${p.name}: ${UNSUPPORTED} (${process.platform})`);
   if ((cmd === 'switch' || cmd === 'remove') && !arg) throw new Error(`${cmd} needs a slot number or email`);
   await commands[cmd](p, arg);
+  const latest = upd.available();
+  if (latest && !argv.includes('--json')) console.error(process.stderr.isTTY ? `\x1b[2mupdate ${latest} available: npm i -g aswap@latest\x1b[0m` : `update ${latest} available: npm i -g aswap@latest`);
 }
 
 // exported for tests/ad-hoc use
