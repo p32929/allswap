@@ -53,12 +53,15 @@ export function groupColumns(entries) {
   for (const e of entries) for (const i of e?.items ?? []) if (!cols.includes(i.label)) cols.push(i.label);
   return cols;
 }
+// What the percentages show: 'left' (default) or 'used'. Toggled with p, saved in settings.json.
+let showUsed = false;
+export const setShowUsed = (v) => { showUsed = !!v; };
 function cellText(i, labelW, barW) {
   if (!i) return '';
   const label = dim(i.label.padEnd(labelW));
   if (!use.hasPercent(i)) return `${label} ${(i.ok === false ? red : green)(i.text)}`;
   const reset = i.resetsAt && use.resetIn(i.resetsAt);
-  return `${label} ${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(`${i.percentLeft}%`.padStart(4))}${dim(' left')}${i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
+  return `${label} ${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(`${showUsed ? 100 - i.percentLeft : i.percentLeft}%`.padStart(4))}${dim(showUsed ? ' used' : ' left')}${i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
 }
 // Lays out one tool's usage cells for the available width: full bars if they fit, else shorter bars,
 // else as many columns as fit plus "+N more".
@@ -173,7 +176,7 @@ export async function dashboard(api) {
     const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
     lines.push(fit(m, W));
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('t', auto.readSettings().auto ? 'auto off' : 'auto on'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
+    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('p', showUsed ? '% left' : '% used'), k('t', auto.readSettings().auto ? 'auto off' : 'auto on'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
@@ -243,6 +246,7 @@ export async function dashboard(api) {
   // Shown while reload() reads every tool's login (Keychain lookups take a moment).
   const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`v${upd.installed()} · ${text}`)}`);
 
+  setShowUsed(auto.readSettings().show === 'used'); // remembered choice
   readline.emitKeypressEvents(process.stdin);
   enter();
   loading('Loading accounts…');
@@ -269,6 +273,7 @@ export async function dashboard(api) {
         else if (key.name === 'q' || key.name === 'escape') return quit();
         else if (key.name === 'r') { reload(); refreshUsage(); }
         else if (key.name === 't') autoToggle();
+        else if (key.name === 'p') { setShowUsed(!showUsed); auto.writeSettings({ show: showUsed ? 'used' : 'left' }); msg = { ok: true, text: `Showing % ${showUsed ? 'used' : 'left'}` }; }
         else if (key.name === 'u' && update) { await upgrade(); return quit(); }
         else if (key.name === 'a' || (key.name === 'return' && r?.kind === 'add')) await add(r.g);
         else if (key.name === 'return' && r?.kind === 'account') {
