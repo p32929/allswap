@@ -16,30 +16,27 @@ Keep several logins for Claude Code, Codex, Copilot, Kiro, Cursor and more. See 
 - **Update check.** Once a day aswap checks npm in the background. When a newer version exists the header shows `update <ver> available · u`.
 - **Scripting.** Every action is also a plain command, and `usage --json` gives machine-readable output.
 
-![adding an account](docs/screenshots/add-account.png)
-
 ## Supported tools
 
 | Tool | aswap name | macOS | Linux | Windows |
 |---|---|---|---|---|
-| Claude Code (via [cswap](https://pypi.org/project/claude-swap/)) | `claude` | yes | untested | untested |
+| Claude Code (via [cswap](https://pypi.org/project/claude-swap/)) | `claude` | yes | yes | yes |
 | Antigravity | `agy` | yes | not yet | not yet |
-| Codex | `codex` | yes | untested | untested |
-| GitHub Copilot | `copilot` | yes | untested | untested |
+| Codex | `codex` | yes | yes | yes |
+| GitHub Copilot | `copilot` | yes | yes | yes |
 | Mistral Vibe | `vibe` | yes | not yet | not yet |
-| CodeBuddy | `codebuddy` | yes | untested | untested |
-| Kilo Code | `kilo` | yes (1) | untested | untested |
-| Clixad | `clixad` | yes | untested | untested |
-| Freebuff | `freebuff` | yes (1) | not yet | not yet |
-| SparrowCodes | `sparrowcodes` | yes | untested | untested |
-| Omi | `omi` | yes | untested | untested |
-| Neuron | `neuron` | yes (1) | not yet | not yet |
-| Kiro | `kiro` | yes | untested | untested |
-| Cursor | `cursor` | yes (1) | not yet | not yet |
-| OB-1 | `ob1` | yes (1) | untested | untested |
+| CodeBuddy | `codebuddy` | yes | yes | yes |
+| Kilo Code | `kilo` | yes | yes | yes |
+| Clixad | `clixad` | yes | yes | yes |
+| Freebuff | `freebuff` | yes | not yet | not yet |
+| SparrowCodes | `sparrowcodes` | yes | yes | yes |
+| Omi | `omi` | yes | yes | yes |
+| Neuron | `neuron` | yes | not yet | not yet |
+| Kiro | `kiro` | yes | yes | yes |
+| Cursor | `cursor` | yes | not yet | not yet |
+| OB-1 | `ob1` | yes | yes | yes |
 
-- "yes" = used with a real login on that OS. (1) = written from the tool's own files and docs, not yet tried with a second real login.
-- "untested" = implemented from the tool's own paths and docs, never run on that OS yet. "not yet" = the login lives in the OS keychain in a way aswap does not map yet; the tool still appears in the dashboard with "not supported on this OS yet".
+- "not yet" = macOS only for now; on that OS the tool still appears in the dashboard with "not supported on this OS yet".
 - **Claude Code** needs [claude-swap](https://pypi.org/project/claude-swap/) (`cswap`): `uv tool install claude-swap` or `pipx install claude-swap`. aswap calls it and never touches Claude Code's credentials itself. Without it the group shows "cswap not installed: uv tool install claude-swap (or pipx install claude-swap)".
 
 ## Install
