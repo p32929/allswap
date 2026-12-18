@@ -7,12 +7,12 @@ import { load, save, slotDir, writeAtomic } from './store.js';
 import agy from './providers/agy.js';
 import codex from './providers/codex.js';
 import copilot from './providers/copilot.js';
-import { select, confirm } from './menu.js';
+import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
 const providers = { agy, codex, copilot };
 const BACKUP = 'aswap';
-const USAGE = `usage: aswap            open the interactive menu (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
+const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
 // A login = a set of keychain items (provider.keychain.accounts, in precedence order; the
 // first one present decides the email) plus optional files. cred = { email, secrets: {account: value}, files, raw }.
@@ -111,26 +111,9 @@ async function closeProcs(pids) {
   return { term: pids.filter((n) => !left.includes(n)), kill: left };
 }
 
-let menuChecked = false; // the menu already asked about running processes; don't nag again
 function warnIfRunning(p) {
-  if (menuChecked) return;
   const pids = runningPids(p);
   if (pids.length) console.warn(`warning: ${p.processName} is running (pid ${pids.join(', ')}); it may overwrite account changes. Restart it after switching.`);
-}
-
-// Menu entry check. Returns false if the user chose Quit.
-async function checkRunning(p) {
-  const pids = runningPids(p);
-  menuChecked = true;
-  if (!pids.length) return true;
-  console.log(`⚠ ${p.processName} is running (${pids.length} process${pids.length > 1 ? 'es' : ''}) — it may overwrite account changes`);
-  const i = await select('What now?', [`Close ${p.processName} and continue`, 'Continue anyway', 'Quit']);
-  if (i === null || i === 2) return false;
-  if (i === 0) {
-    const { term, kill } = await closeProcs(pids);
-    console.log(`Closed ${p.processName}: ${term.length} stopped${kill.length ? `, ${kill.length} force-killed` : ''}`);
-  }
-  return true;
 }
 
 const activeSlot = (data, email) => acc.findByEmail(data, email);
@@ -266,50 +249,12 @@ const commands = {
   },
 };
 
-async function runMenu() {
-  const list = Object.values(providers);
-  let p = list[0];
-  if (list.length > 1) {
-    const i = await select('Which tool?', list.map((x) => `${x.name} (${x.id})`));
-    if (i === null) return;
-    p = list[i];
-  }
-  if (!(await checkRunning(p))) return;
-  for (;;) {
-    const data = load(p.id);
-    const live = readLive(p);
-    const liveEmail = live && live.email;
-    const slots = Object.values(data.slots);
-    const isActive = (s) => liveEmail && s.email.toLowerCase() === liveEmail.toLowerCase();
-    // usage: show cached values at once, then refresh all accounts in parallel as results arrive
-    const cache = use.loadCache(p.id);
-    let pending = !!p.usage && slots.length > 0;
-    const abort = new AbortController();
-    const build = () => [...slots.map((s) => {
-      const line = p.usage ? use.formatEntry(cache[s.number], pending) : '';
-      return `${isActive(s) ? '●' : '○'} ${s.email}${isActive(s) ? '   (active)' : ''}   ${line}`.trimEnd();
-    }), '+ Add account', '- Remove account'];
-    let update = () => {};
-    const done = pending ? use.fetchAll(p, slots, { ...usageCtx(p), cache, signal: abort.signal, onResult: () => update(build()) }).then(() => { pending = false; update(build()); }) : null;
-    const i = await select(`${p.name}: pick an account`, build(), (u) => { update = u; });
-    abort.abort(); // stop waiting; fetchAll still finishes any token refresh it started
-    if (done) await done.catch(() => {});
-    if (i === null) return;
-    if (i < slots.length) return commands.switch(p, String(slots[i].number));
-    if (i === slots.length) return commands.add(p);
-    if (!slots.length) { console.log('nothing to remove'); return; }
-    const j = await select('Remove which account?', slots.map((s) => s.email));
-    if (j === null) continue;
-    if (await confirm(`Remove ${slots[j].email}? (your live login is not touched)`)) return commands.remove(p, String(slots[j].number));
-  }
-}
-
 export async function main(argv) {
   if (process.platform !== 'darwin') throw new Error(`only macOS is supported for now (platform: ${process.platform})`);
   const [cli, cmd, arg] = argv;
   if (!cli) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(USAGE);
-    return runMenu();
+    return dashboard({ providers, readLive, usageCtx, runningPids, closeProcs, commands });
   }
   const p = providers[cli];
   if (!p || !commands[cmd]) { console.error(USAGE); process.exitCode = 2; return; }

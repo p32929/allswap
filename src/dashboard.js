@@ -1,0 +1,197 @@
+// Full-screen dashboard: every tool and account in one grouped list, usage as bars. No deps.
+import readline from 'node:readline';
+import { load } from './store.js';
+import * as use from './usage.js';
+
+// ── pure helpers (tested) ──
+const ESC = '\x1b[';
+const c = (code, s) => `${ESC}${code}m${s}${ESC}0m`;
+const dim = (s) => c(2, s), bold = (s) => c(1, s), green = (s) => c(32, s), yellow = (s) => c(33, s), red = (s) => c(31, s), cyan = (s) => c(36, s);
+
+export const visLen = (s) => s.replace(/\x1b\[[0-9;]*m/g, '').length;
+export const fit = (s, w) => { // pad or cut to exactly w visible chars (cuts plain text only)
+  const n = visLen(s);
+  if (n <= w) return s + ' '.repeat(w - n);
+  const plain = s.replace(/\x1b\[[0-9;]*m/g, '');
+  return plain.slice(0, Math.max(0, w - 1)) + '…';
+};
+const tint = (pct) => (pct >= 50 ? green : pct >= 20 ? yellow : red);
+export function bar(pct, width = 10) {
+  const full = Math.round((Math.max(0, Math.min(100, pct)) / 100) * width);
+  return tint(pct)('█'.repeat(full)) + dim('░'.repeat(width - full));
+}
+
+// One flat row list: group headers (not selectable), accounts, and one "+ add account" per tool.
+export function buildRows(groups) {
+  const rows = [];
+  for (const g of groups) {
+    rows.push({ kind: 'group', g });
+    for (const s of g.slots) rows.push({ kind: 'account', g, s });
+    rows.push({ kind: 'add', g });
+  }
+  return rows;
+}
+// Next selectable row index from i in direction d (skips headers, clamps at the ends).
+export function step(rows, i, d) {
+  for (let j = i + d; j >= 0 && j < rows.length; j += d) if (rows[j].kind !== 'group') return j;
+  return i;
+}
+
+function usageCell(g, s, pending) {
+  if (!g.p.usage) return dim('usage n/a');
+  const e = g.cache[s.number];
+  if (!e) return dim(pending ? 'checking…' : 'usage ?');
+  if (!e.items) return dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`);
+  if (!e.items.length) return dim('no limits reported');
+  const cells = e.items.slice(0, 2).map((i) => `${dim(i.label.padEnd(5))} ${bar(i.percentLeft)} ${tint(i.percentLeft)(`${i.percentLeft}%`.padStart(4))}`);
+  const worst = e.items.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
+  const reset = worst.resetsAt && use.resetIn(worst.resetsAt);
+  const old = Date.now() - e.at > use.STALE_MS || e.error;
+  return cells.join('   ') + (reset ? `   ${dim('resets')} ${reset}` : '') + (old ? dim(` (old, ${use.ageText(e.at)})`) : '') + (pending ? dim(' ⟳') : '');
+}
+
+// ── the interactive part ──
+// api: { providers, readLive, usageCtx, runningPids, closeProcs, commands }
+export async function dashboard(api) {
+  const out = process.stdout;
+  let groups = [], rows = [], sel = 0, top = 0, msg = null, ask = null, pending = 0, quitting = false;
+  const fetches = new Set();
+  const abort = new AbortController();
+
+  function reload() { // accounts, live login and running processes for every tool
+    const caches = Object.fromEntries(groups.map((g) => [g.p.id, g.cache]));
+    groups = Object.values(api.providers).map((p) => {
+      let live = null;
+      try { live = api.readLive(p); } catch {}
+      const email = live?.email?.toLowerCase();
+      return { p, slots: Object.values(load(p.id).slots), isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+    });
+    const keep = rows[sel];
+    rows = buildRows(groups);
+    const back = keep && rows.findIndex((r) => r.kind === keep.kind && r.g.p.id === keep.g.p.id && r.s?.number === keep.s?.number);
+    sel = back >= 0 ? back : step(rows, -1, 1);
+  }
+
+  function refreshUsage(only) {
+    for (const g of groups) {
+      if (!g.p.usage || !g.slots.length || (only && g !== only)) continue;
+      pending++;
+      const f = use.fetchAll(g.p, g.slots, { ...api.usageCtx(g.p), cache: g.cache, signal: abort.signal, onResult: draw })
+        .catch(() => {}).finally(() => { pending--; fetches.delete(f); draw(); });
+      fetches.add(f);
+    }
+    draw();
+  }
+
+  function draw() {
+    if (quitting) return;
+    const W = out.columns || 100, H = out.rows || 30;
+    const emailW = Math.min(36, Math.max(14, ...groups.flatMap((g) => g.slots.map((s) => s.email.length)))) + 2;
+    const accounts = groups.reduce((n, g) => n + g.slots.length, 0);
+    const lines = [];
+    const right = pending ? dim('refreshing usage…') : dim('r refresh');
+    const left = ` ${bold('aswap')} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`;
+    lines.push(fit(left, W - visLen(right) - 1) + right + ' ');
+    lines.push(dim('─'.repeat(W)));
+    const bodyH = Math.max(3, H - 5);
+    if (sel < top) top = sel;
+    if (sel >= top + bodyH) top = sel - bodyH + 1;
+    if (top > 0 && rows[top - 1]?.kind === 'group' && sel - (top - 1) < bodyH) top--; // keep the header of the selected group
+    rows.slice(top, top + bodyH).forEach((r, k) => {
+      const on = top + k === sel;
+      let line;
+      if (r.kind === 'group') {
+        const run = r.g.pids.length ? yellow(`  ● running (${r.g.pids.length}) · k to close`) : '';
+        line = ` ${cyan(bold(r.g.p.name))} ${dim(r.g.p.id)}${run}`;
+      } else if (r.kind === 'add') {
+        line = `   ${on ? cyan('+ add account') : dim('+ add account')}`;
+      } else {
+        const live = r.g.isLive(r.s);
+        const name = live ? bold(r.s.email) : r.s.email;
+        line = `   ${live ? green('●') : dim('○')} ${fit(name, emailW)}${usageCell(r.g, r.s, pending > 0)}`;
+      }
+      line = fit(line, W - 1) + ' ';
+      lines.push(on ? `${ESC}48;5;237m${cyan('▌')}${line.slice(1).replaceAll(`${ESC}0m`, `${ESC}0m${ESC}48;5;237m`)}${ESC}0m` : line);
+    });
+    while (lines.length < bodyH + 2) lines.push('');
+    lines.push(dim('─'.repeat(W)));
+    const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
+    lines.push(fit(m, W));
+    const k = (key, what) => `${cyan(key)} ${dim(what)}`;
+    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
+    out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
+  }
+
+  const enter = () => { out.write(`${ESC}?1049h${ESC}?25l`); process.stdin.setRawMode(true); process.stdin.resume(); };
+  const leave = () => { process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?25h${ESC}?1049l`); };
+
+  // Run a command whose console output becomes the status line.
+  async function quiet(fn) {
+    const said = [], saved = { log: console.log, warn: console.warn };
+    console.log = console.warn = (...a) => said.push(a.join(' '));
+    try { await fn(); msg = { ok: true, text: said.reverse().join(' · ') || 'done' }; }
+    catch (e) { msg = { ok: false, text: e.message }; }
+    finally { Object.assign(console, saved); }
+  }
+
+  // Adding needs the real terminal (the CLI's own login runs in it).
+  async function add(g) {
+    leave();
+    console.log(`\n${bold(`Add a ${g.p.name} account`)}\n`);
+    let ok = true;
+    try { await api.commands.add(g.p); } catch (e) { ok = false; console.log(red(e.message)); }
+    console.log(dim('\nPress any key to go back to aswap'));
+    enter();
+    await new Promise((r) => process.stdin.once('keypress', r));
+    msg = ok ? { ok: true, text: `Added a ${g.p.name} account` } : { ok: false, text: 'Add failed (previous login restored)' };
+    reload();
+    refreshUsage(g);
+  }
+
+  readline.emitKeypressEvents(process.stdin);
+  reload();
+  enter();
+  const onResize = () => draw();
+  out.on('resize', onResize);
+  refreshUsage();
+
+  let busy = false;
+  await new Promise((resolve) => {
+    const quit = () => { quitting = true; process.stdin.off('keypress', onKey); resolve(); };
+    async function onKey(_s, key = {}) {
+      if (key.ctrl && key.name === 'c') return quit();
+      if (busy) return;
+      const r = rows[sel];
+      if (ask) { const a = ask; ask = null; msg = null; if (key.name === 'y') { busy = true; await a.yes(); busy = false; } draw(); return; }
+      busy = true;
+      msg = null;
+      try {
+        if (key.name === 'up') sel = step(rows, sel, -1);
+        else if (key.name === 'down') sel = step(rows, sel, 1);
+        else if (key.name === 'q' || key.name === 'escape') return quit();
+        else if (key.name === 'r') { reload(); refreshUsage(); }
+        else if (key.name === 'a' || (key.name === 'return' && r?.kind === 'add')) await add(r.g);
+        else if (key.name === 'return' && r?.kind === 'account') {
+          await quiet(() => api.commands.switch(r.g.p, String(r.s.number)));
+          reload();
+        } else if (key.name === 'd' && r?.kind === 'account') {
+          ask = { text: `Remove ${r.s.email} from ${r.g.p.name}? (your live login is not touched)`, yes: async () => { await quiet(() => api.commands.remove(r.g.p, String(r.s.number))); reload(); } };
+        } else if (key.name === 'k') {
+          if (!r.g.pids.length) msg = { ok: true, text: `${r.g.p.processName} is not running` };
+          else ask = { text: `Close ${r.g.pids.length} running ${r.g.p.processName} process${r.g.pids.length > 1 ? 'es' : ''}?`, yes: async () => {
+            const { term, kill } = await api.closeProcs(r.g.pids);
+            msg = { ok: true, text: `Closed ${r.g.p.processName}: ${term.length} stopped${kill.length ? `, ${kill.length} force-killed` : ''}` };
+            reload();
+          } };
+        }
+      } finally { busy = false; }
+      draw();
+    }
+    process.stdin.on('keypress', onKey);
+  });
+
+  out.off('resize', onResize);
+  leave();
+  abort.abort();
+  await Promise.allSettled([...fetches]); // let any token refresh finish writing to disk
+}
