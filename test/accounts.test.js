@@ -39,14 +39,14 @@ test('agy email extraction from go-keyring value', () => {
 });
 
 import { buildRows, step, bar, fit, visLen } from '../src/dashboard.js';
-test('dashboard rows: headers are skipped, movement clamps', () => {
+test('dashboard rows: headers are skipped, movement wraps', () => {
   const g = (id, n) => ({ p: { id }, slots: Array.from({ length: n }, (_, i) => ({ number: i + 1 })) });
   const rows = buildRows([g('a', 2), g('b', 0)]);
   assert.deepEqual(rows.map((r) => r.kind), ['group', 'account', 'account', 'add', 'group', 'add']);
   assert.equal(step(rows, -1, 1), 1); // first selectable
   assert.equal(step(rows, 3, 1), 5); // jumps over the next header
-  assert.equal(step(rows, 5, 1), 5); // clamps at the end
-  assert.equal(step(rows, 1, -1), 1); // never lands on a header
+  assert.equal(step(rows, 5, 1), 1); // wraps from the last row to the first
+  assert.equal(step(rows, 1, -1), 5); // wraps from the first row to the last, skipping headers
 });
 test('dashboard bar and fit', () => {
   assert.equal(visLen(bar(70)), 10);

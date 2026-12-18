@@ -36,9 +36,10 @@ export function buildRows(groups) {
   }
   return rows;
 }
-// Next selectable row index from i in direction d (skips headers, clamps at the ends).
+// Next selectable row index from i in direction d (skips headers, wraps around at the ends).
 export function step(rows, i, d) {
-  for (let j = i + d; j >= 0 && j < rows.length; j += d) if (rows[j].kind !== 'group') return j;
+  const n = rows.length;
+  for (let k = 1; k <= n; k++) { const j = (((i + d * k) % n) + n) % n; if (rows[j].kind !== 'group') return j; }
   return i;
 }
 
