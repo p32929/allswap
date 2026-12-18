@@ -27,5 +27,13 @@
     "claude",
     "copilot",
     "usage"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/p32929/aswap.git"
+  },
+  "homepage": "https://github.com/p32929/aswap#readme",
+  "bugs": {
+    "url": "https://github.com/p32929/aswap/issues"
+  }
 }
