@@ -20,10 +20,11 @@ import ob1 from './providers/ob1.js';
 import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
+import { runAuto } from './auto.js';
 
 const providers = { agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes, omi, neuron, kiro, cursor, ob1 };
 const BACKUP = 'aswap';
-const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
+const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n       aswap auto [--dry-run]   switch accounts before limits are hit (--dry-run: one pass, only prints)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
 // A login = a set of keychain items (provider.keychain.accounts, in precedence order; the
 // first one present decides the email) plus optional files. cred = { email, secrets: {account: value}, files, raw }.
@@ -282,10 +283,12 @@ const commands = {
 export async function main(argv) {
   if (process.platform !== 'darwin') throw new Error(`only macOS is supported for now (platform: ${process.platform})`);
   const [cli, cmd, arg] = argv;
+  const api = { providers, readLive, adopt, usageCtx, runningPids, closeProcs, commands };
   if (!cli) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(USAGE);
-    return dashboard({ providers, readLive, adopt, usageCtx, runningPids, closeProcs, commands });
+    return dashboard(api);
   }
+  if (cli === 'auto') return runAuto(api, { dryRun: argv.includes('--dry-run') });
   const p = providers[cli];
   if (!p || !commands[cmd]) { console.error(USAGE); process.exitCode = 2; return; }
   if ((cmd === 'switch' || cmd === 'remove') && !arg) throw new Error(`${cmd} needs a slot number or email`);

@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decide, summarize } from '../src/auto.js';
+import { notifyCommand } from '../src/notify.js';
+
+const MIN = 60e3, H = 60 * MIN, T0 = Date.parse('2026-12-18T12:00:00Z');
+const acct = (slot, used, resetAt = null, unknown = false) => ({ slot, used, resetAt, unknown });
+
+test('equal resets from 0: levels 50 -> 75 -> 95, alternating', () => {
+  const used = { 1: 0, 2: 0 }, reset = T0 + 3 * H;
+  let cur = 1, state = {}, last = null, now = T0;
+  const seq = [];
+  for (let i = 0; i < 80 && seq.length < 5; i++, now += 50 * MIN) {
+    used[cur] += 5;
+    const d = decide({ accounts: [acct(1, used[1], reset), acct(2, used[2], reset)], current: cur, lastSwitchAt: last, now, state });
+    state = d.state;
+    if (d.switchTo) { seq.push(`${cur}@${used[cur]}`); cur = d.switchTo; last = now; }
+  }
+  assert.deepEqual(seq, ['1@50', '2@50', '1@75', '2@75', '1@95']); // then B climbs to 95 too: all at the limit, nowhere to go
+});
+
+test('small fast-reset A vs big weekly B: use A, B is the reserve, 45 min gap', () => {
+  const week = T0 + 6 * 24 * H;
+  // on A (5h reset) at 95% -> B immediately
+  let d = decide({ accounts: [acct(1, 96, T0 + 1 * H), acct(2, 10, week)], current: 1, lastSwitchAt: T0 - 5 * MIN, now: T0 });
+  assert.equal(d.switchTo, 2);
+  // on A mid-way: stay (A resets sooner than B)
+  assert.equal(decide({ accounts: [acct(1, 40, T0 + 3 * H), acct(2, 10, week)], current: 1, lastSwitchAt: null, now: T0 }).switchTo, null);
+  // on B, A has just reset; only 30 min since the switch -> wait
+  const reset = [acct(1, 0, T0 + 35 * MIN + 5 * H), acct(2, 20, week)];
+  assert.equal(decide({ accounts: reset, current: 2, lastSwitchAt: T0, now: T0 + 30 * MIN }).switchTo, null);
+  // 45 min -> back to A
+  d = decide({ accounts: reset, current: 2, lastSwitchAt: T0, now: T0 + 45 * MIN });
+  assert.equal(d.switchTo, 1);
+  assert.match(d.reason, /before you lose it/);
+});
+
+test('hard limit ignores the 45-min rule', () => {
+  const d = decide({ accounts: [acct(1, 97, T0 + 9 * H), acct(2, 30, T0 + 9 * H)], current: 1, lastSwitchAt: T0 - 5 * MIN, now: T0 });
+  assert.equal(d.switchTo, 2);
+});
+
+test('all accounts at 95%+: stay put', () => {
+  const d = decide({ accounts: [acct(1, 99, T0 + H), acct(2, 96, T0 + 2 * H)], current: 1, lastSwitchAt: null, now: T0 });
+  assert.equal(d.switchTo, null);
+});
+
+test('unknown account: kept ~7 min, then moved on (round-robin, no bounce)', () => {
+  // A at the limit, B and C unknown -> B first
+  let d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 1, now: T0 });
+  assert.equal(d.switchTo, 2);
+  // on B, 3 min later: keep it
+  let s = d.state;
+  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 2, lastSwitchAt: T0, now: T0 + 3 * MIN, state: s });
+  assert.equal(d.switchTo, null);
+  // 7 min: still unknown -> next account (C), not back to A
+  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 2, lastSwitchAt: T0, now: T0 + 7 * MIN, state: d.state });
+  assert.equal(d.switchTo, 3);
+  // C is unknown too: after 7 more minutes goes on (round-robin to B)
+  s = d.state;
+  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 3, lastSwitchAt: T0 + 7 * MIN, now: T0 + 14 * MIN, state: s });
+  assert.equal(d.switchTo, 2);
+  // numbers come back for B: known candidate wins over unknown
+  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 10, T0 + 2 * H), acct(3, 0, null, true)], current: 3, lastSwitchAt: T0, now: T0 + 30 * MIN, state: { unknownSince: { 3: T0 } } });
+  assert.equal(d.switchTo, 2);
+});
+
+test('a single account (or unknown current slot): nothing to do', () => {
+  assert.equal(decide({ accounts: [acct(1, 99)], current: 1, now: T0 }).switchTo, null);
+  assert.equal(decide({ accounts: [acct(1, 10), acct(2, 10)], current: 9, now: T0 }).switchTo, null);
+});
+
+test('summarize: most used item and its reset; unknown without numbers', () => {
+  const r = new Date(T0 + H).toISOString();
+  const e = { at: T0, items: [{ label: '5h', percentLeft: 80, resetsAt: null }, { label: 'wk', percentLeft: 30, resetsAt: r }, { label: 'x', text: '$1' }] };
+  assert.deepEqual(summarize(4, e), { slot: 4, used: 70, resetAt: T0 + H, unknown: false });
+  assert.equal(summarize(4, undefined).unknown, true);
+  assert.equal(summarize(4, { ...e, error: 'timed out' }).unknown, true);
+  assert.equal(summarize(4, { at: T0, items: [{ label: 'b', text: '$1' }] }).unknown, true);
+});
+
+test('notifyCommand: per platform, message never reaches a shell', () => {
+  const mac = notifyCommand('Codex "x" \\ done', 'darwin');
+  assert.equal(mac.cmd, 'osascript');
+  assert.equal(mac.args[1], 'display notification "Codex \\"x\\" \\\\ done" with title "aswap"');
+  assert.deepEqual(notifyCommand('hi', 'linux'), { cmd: 'notify-send', args: ['--', 'aswap', 'hi'], env: {} });
+  const win = notifyCommand("it's $(bad)", 'win32');
+  assert.equal(win.cmd, 'powershell.exe');
+  assert.equal(win.env.ASWAP_MSG, "it's $(bad)");
+  assert.ok(!Buffer.from(win.args.at(-1), 'base64').toString('utf16le').includes('$(bad)'));
+  assert.equal(notifyCommand('x', 'freebsd'), null);
+});

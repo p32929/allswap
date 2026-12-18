@@ -1,0 +1,152 @@
+// Auto mode: switch a tool's account before its limit is hit. decide() is pure; the rest is I/O.
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { ROOT, load, writeAtomic } from './store.js';
+import * as use from './usage.js';
+import { notify } from './notify.js';
+
+export const INTERVAL_MS = 7 * 60e3;
+export const LEVELS = [50, 75, 95]; // % used; the last one is also the hard limit
+const HARD = 95;
+const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (hard limit excepted)
+const SIMILAR = 60 * 60e3;   // resets this close count as "the same time"
+const UNKNOWN_MS = 7 * 60e3 - 30e3; // an unknown account is kept ~7 min (30s slack: the check that switched ran a bit before `now`)
+
+// accounts: [{ slot, used, resetAt (ms|null), unknown }]. state: { unknownSince, level, levelSlot } (copied, never mutated).
+// -> { switchTo: slot|null, reason, state }
+export function decide({ accounts, current, lastSwitchAt = null, now, state = {} }) {
+  const st = { ...state, unknownSince: {} };
+  const stay = (reason) => ({ switchTo: null, reason, state: st });
+  const cur = accounts.find((a) => a.slot === current);
+  if (accounts.length < 2 || !cur) return stay('needs 2+ saved accounts');
+  const go = (a, reason) => {
+    st.unknownSince = a.unknown ? { [a.slot]: now } : {};
+    delete st.level; delete st.levelSlot;
+    return { switchTo: a.slot, reason, state: st };
+  };
+  const key = (a) => a.resetAt ?? Infinity; // no known reset = the farthest one
+  const best = (list) => [...list].sort((a, b) => key(a) - key(b) || a.used - b.used || a.slot - b.slot)[0]; // soonest reset: its quota would be wasted first
+  const known = accounts.filter((a) => a !== cur && !a.unknown && a.used < HARD);
+  const sorted = [...accounts].sort((a, b) => a.slot - b.slot);
+  const nextUnknown = () => { // round-robin: the next unknown account after the current one
+    for (let k = 1; k < sorted.length; k++) { const a = sorted[(sorted.indexOf(cur) + k) % sorted.length]; if (a.unknown) return a; }
+  };
+
+  if (cur.unknown) {
+    const since = state.unknownSince?.[cur.slot] ?? now;
+    st.unknownSince = { [cur.slot]: since };
+    if (now - since < UNKNOWN_MS) return stay('current account has no usage numbers yet; keeping it for 7 min');
+    const to = (known.length && best(known)) || nextUnknown();
+    return to ? go(to, 'no usage numbers for 7+ min; moving to the next account') : stay('no usage numbers and nowhere to go');
+  }
+  if (cur.used >= HARD) {
+    const to = (known.length && best(known)) || nextUnknown();
+    return to ? go(to, `hard limit (${Math.round(cur.used)}% used)`) : stay('all accounts at the limit; waiting for a reset');
+  }
+
+  // Accounts whose reset comes (about) first, current one included.
+  const pool = [cur, ...known];
+  const first = Math.min(...pool.map(key));
+  const soon = pool.filter((a) => key(a) === first || key(a) - first <= SIMILAR);
+  if (soon.includes(cur) && soon.length > 1) { // level balancing starts a new round each time we land on an account
+    if (state.levelSlot !== cur.slot || state.level == null) {
+      const low = Math.min(...soon.map((a) => a.used));
+      st.levelSlot = cur.slot; st.level = LEVELS.find((l) => l > low) ?? HARD;
+    }
+  }
+  if (lastSwitchAt != null && now - lastSwitchAt < MIN_GAP) return stay('switched less than 45 min ago');
+  if (!soon.includes(cur)) return go(best(soon), 'use it before you lose it: resets sooner');
+  if (soon.length < 2) return stay('nothing better');
+  if (cur.used < st.level) return stay(`balancing: below ${st.level}%`);
+  const to = soon.filter((a) => a !== cur).sort((a, b) => a.used - b.used || a.slot - b.slot)[0];
+  if (to.used > cur.used) { st.level = LEVELS.find((l) => l > cur.used) ?? HARD; return stay('the others are used more'); }
+  return go(to, `balancing: reached ${st.level}%`);
+}
+
+// ── usage cache entry -> decide() account ──
+export function summarize(slot, entry) {
+  const pct = (entry?.items ?? []).filter(use.hasPercent);
+  if (!entry || entry.error || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };
+  const worst = pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
+  const t = worst.resetsAt ? Date.parse(worst.resetsAt) : NaN;
+  return { slot, used: 100 - worst.percentLeft, resetAt: Number.isNaN(t) ? null : t, unknown: false };
+}
+
+// ── files: settings, per-tool state, lock, log ──
+const file = (n) => path.join(ROOT, n);
+const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
+export const readSettings = () => ({ auto: false, notify: null, ...readJson('settings.json', {}) });
+export const writeSettings = (patch) => writeAtomic(file('settings.json'), JSON.stringify({ ...readSettings(), ...patch }, null, 2) + '\n');
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+// pid of ANOTHER live process holding the auto lock, else null
+export const lockHolder = () => { try { const pid = Number(fs.readFileSync(file('auto.lock'), 'utf8').trim()); return pid && pid !== process.pid && alive(pid) ? pid : null; } catch { return null; } };
+const holder = lockHolder;
+export function acquireLock() { if (holder()) return false; writeAtomic(file('auto.lock'), String(process.pid)); return true; }
+export function releaseLock() { try { if (Number(fs.readFileSync(file('auto.lock'), 'utf8')) === process.pid) fs.rmSync(file('auto.lock'), { force: true }); } catch {} }
+export const stamp = (t = Date.now()) => new Date(t).toLocaleString('sv-SE');
+export function logLine(s) { try { fs.appendFileSync(file('auto.log'), s + '\n', { mode: 0o600 }); } catch {} }
+
+// Ask once whether to show desktop notifications; saves the answer. rl-based, for a terminal.
+export async function askNotify() {
+  if (readSettings().notify !== null || !process.stdin.isTTY) return;
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const a = await new Promise((r) => rl.question('Show a desktop notification for each automatic switch? [y/N] ', r));
+  rl.close();
+  writeSettings({ notify: /^y/i.test(a.trim()) });
+}
+
+// One pass over every tool with 2+ saved accounts. Returns the switches made (or planned, with dryRun).
+// api: { providers, readLive, adopt, usageCtx, runningPids, commands }
+export async function check(api, { dryRun = false, now = Date.now(), log = () => {} } = {}) {
+  const states = readJson('auto-state.json', {}), events = [];
+  for (const p of Object.values(api.providers)) {
+    if (!p.usage) continue;
+    try {
+      let live = null;
+      try { live = api.readLive(p); api.adopt?.(p, live); } catch {}
+      const slots = Object.values(load(p.id).slots);
+      const cur = live && slots.find((s) => s.email.toLowerCase() === live.email.toLowerCase());
+      if (slots.length < 2 || !cur) continue;
+      const cache = await use.fetchAll(p, slots, { ...api.usageCtx(p), cache: use.loadCache(p.id) });
+      if (slots.every((s) => cache[s.number]?.items && !cache[s.number].items.some(use.hasPercent))) continue; // text-only usage (balance): nothing to balance
+      const accounts = slots.map((s) => summarize(s.number, cache[s.number]));
+      const st = states[p.id] ?? {};
+      const d = decide({ accounts, current: cur.number, lastSwitchAt: st.lastSwitchAt ?? null, now, state: st });
+      const me = accounts.find((a) => a.slot === cur.number);
+      const head = `${stamp(now)}  ${p.id}  ${cur.email} (${me.unknown ? 'usage unknown' : `${Math.round(me.used)}% used`})`;
+      if (d.switchTo == null) { log(`${head}  stay: ${d.reason}`); if (!dryRun) states[p.id] = { ...d.state, lastSwitchAt: st.lastSwitchAt }; continue; }
+      const to = slots.find((s) => s.number === d.switchTo);
+      if (dryRun) { log(`${head}  would switch -> ${to.email}: ${d.reason}`); continue; }
+      const running = api.runningPids(p).length > 0;
+      const saved = { log: console.log, warn: console.warn };
+      console.log = console.warn = () => {};
+      try { await api.commands.switch(p, String(to.number)); } finally { Object.assign(console, saved); }
+      states[p.id] = { ...d.state, lastSwitchAt: now };
+      log(`${head}  switched -> ${to.email}: ${d.reason}`);
+      events.push({ tool: p.id, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
+    } catch (e) { log(`${stamp(now)}  ${p.id}  error: ${e.message}`); }
+  }
+  if (!dryRun) writeAtomic(file('auto-state.json'), JSON.stringify(states, null, 2) + '\n');
+  return events;
+}
+
+// `aswap auto`: foreground loop until Ctrl+C. dryRun = one pass that only prints.
+export async function runAuto(api, { dryRun = false } = {}) {
+  const log = (s) => { console.log(s); if (!dryRun) logLine(s); };
+  if (!dryRun) {
+    if (!acquireLock()) throw new Error(`auto mode is already running (pid ${holder()}); stop it first`);
+    await askNotify();
+    log(`${stamp()}  auto mode on; checking every ${INTERVAL_MS / 60000} min (Ctrl+C to stop)`);
+  }
+  let stop = false, wake;
+  const onSig = () => { stop = true; wake?.(); };
+  process.on('SIGINT', onSig); process.on('SIGTERM', onSig);
+  try {
+    do {
+      for (const e of await check(api, { dryRun, log })) if (readSettings().notify) notify(e.text);
+      if (dryRun || stop) break;
+      await new Promise((r) => { const t = setTimeout(r, INTERVAL_MS); wake = () => { clearTimeout(t); r(); }; });
+    } while (!stop);
+  } finally { releaseLock(); process.off('SIGINT', onSig); process.off('SIGTERM', onSig); if (!dryRun) logLine(`${stamp()}  auto mode stopped`); }
+}

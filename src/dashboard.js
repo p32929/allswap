@@ -2,6 +2,8 @@
 import readline from 'node:readline';
 import { load } from './store.js';
 import * as use from './usage.js';
+import * as auto from './auto.js';
+import { notify } from './notify.js';
 
 // ── pure helpers (tested) ──
 const ESC = '\x1b[';
@@ -63,6 +65,7 @@ export async function dashboard(api) {
   const out = process.stdout;
   let groups = [], rows = [], sel = 0, top = 0, msg = null, ask = null, pending = 0, quitting = false;
   const fetches = new Set();
+  let autoTimer = null, ticking = false;
   const abort = new AbortController();
 
   function reload() { // accounts, live login and running processes for every tool
@@ -96,7 +99,9 @@ export async function dashboard(api) {
     const emailW = Math.min(36, Math.max(14, ...groups.flatMap((g) => g.slots.map((s) => s.email.length)))) + 2;
     const accounts = groups.reduce((n, g) => n + g.slots.length, 0);
     const lines = [];
-    const right = pending ? dim('refreshing usage…') : dim('r refresh');
+    const terminal = auto.lockHolder() !== null; // `aswap auto` in a terminal owns the engine
+    const tag = terminal ? green('AUTO ON (running in terminal)') : auto.readSettings().auto ? green('AUTO ON') : dim('AUTO OFF');
+    const right = `${tag}  ${pending ? dim('refreshing usage…') : dim('r refresh')}`;
     const left = ` ${bold('aswap')} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`;
     lines.push(fit(left, W - visLen(right) - 1) + right + ' ');
     lines.push(dim('─'.repeat(W)));
@@ -138,7 +143,7 @@ export async function dashboard(api) {
     const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
     lines.push(fit(m, W));
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
+    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('t', 'auto'), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
@@ -153,6 +158,27 @@ export async function dashboard(api) {
     try { await fn(); msg = { ok: true, text: said.reverse().join(' · ') || 'done' }; }
     catch (e) { msg = { ok: false, text: e.message }; }
     finally { Object.assign(console, saved); }
+  }
+
+  // Auto mode in-process: same engine as `aswap auto`, one check every 7 min while the dashboard is open.
+  async function autoTick() {
+    if (ticking || quitting || !auto.readSettings().auto || !auto.acquireLock()) return;
+    ticking = true;
+    try {
+      await Promise.allSettled([...fetches]); // never refresh the same tokens twice at once
+      const events = await auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine });
+      for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
+      if (events.length && !quitting) { reload(); draw(); }
+    } catch {} finally { ticking = false; }
+  }
+  const autoStart = () => { autoTimer ??= setInterval(autoTick, auto.INTERVAL_MS); autoTick(); };
+  const autoStop = () => { clearInterval(autoTimer); autoTimer = null; auto.releaseLock(); };
+  function autoToggle() {
+    if (auto.lockHolder()) { msg = { ok: false, text: 'auto mode is running in another terminal (Ctrl+C there to stop it)' }; return; }
+    if (auto.readSettings().auto) { auto.writeSettings({ auto: false }); autoStop(); msg = { ok: true, text: 'Auto mode off' }; return; }
+    const on = () => { auto.writeSettings({ auto: true }); autoStart(); msg = { ok: true, text: 'Auto mode on: checking every 7 min' }; };
+    if (auto.readSettings().notify !== null) return on();
+    ask = { text: 'Show a desktop notification for each automatic switch?', yes: () => { auto.writeSettings({ notify: true }); on(); }, no: () => { auto.writeSettings({ notify: false }); on(); } };
   }
 
   // Adding needs the real terminal (the CLI's own login runs in it).
@@ -181,6 +207,7 @@ export async function dashboard(api) {
   const onResize = () => draw();
   out.on('resize', onResize);
   refreshUsage();
+  if (auto.readSettings().auto && !auto.lockHolder()) autoStart();
 
   let busy = false;
   await new Promise((resolve) => {
@@ -189,7 +216,7 @@ export async function dashboard(api) {
       if (key.ctrl && key.name === 'c') return quit();
       if (busy) return;
       const r = rows[sel];
-      if (ask) { const a = ask; ask = null; msg = null; if (key.name === 'y') { busy = true; await a.yes(); busy = false; } draw(); return; }
+      if (ask) { const a = ask; ask = null; msg = null; if (key.name === 'y') { busy = true; await a.yes(); busy = false; } else a.no?.(); draw(); return; }
       busy = true;
       msg = null;
       try {
@@ -197,6 +224,7 @@ export async function dashboard(api) {
         else if (key.name === 'down') sel = step(rows, sel, 1);
         else if (key.name === 'q' || key.name === 'escape') return quit();
         else if (key.name === 'r') { reload(); refreshUsage(); }
+        else if (key.name === 't') autoToggle();
         else if (key.name === 'a' || (key.name === 'return' && r?.kind === 'add')) await add(r.g);
         else if (key.name === 'return' && r?.kind === 'account') {
           await quiet(() => api.commands.switch(r.g.p, String(r.s.number)));
@@ -218,6 +246,7 @@ export async function dashboard(api) {
   });
 
   out.off('resize', onResize);
+  autoStop();
   leave();
   abort.abort();
   await Promise.allSettled([...fetches]); // let any token refresh finish writing to disk
