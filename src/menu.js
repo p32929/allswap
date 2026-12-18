@@ -19,17 +19,20 @@ function keys(onKey) {
   process.stdin.on('keypress', h);
 }
 
-// Resolves to the chosen index, or null on Esc/q.
-export function select(title, items) {
+// Resolves to the chosen index, or null on Esc/q. `bind(update)` lets the caller replace the item
+// texts later (same count), e.g. as async results arrive.
+export function select(title, items, bind) {
   return new Promise((resolve) => {
     let i = 0;
+    let finished = false;
     const draw = (redraw) => {
       if (redraw) process.stdout.write(`\x1b[${items.length + 1}A`);
       process.stdout.write(`\x1b[J${title}\n` + items.map((t, j) => (j === i ? `\x1b[36m> ${t}\x1b[0m` : `  ${t}`)).join('\n') + '\n');
     };
     draw(false);
+    bind?.((next) => { if (!finished) { items = next; draw(true); } });
     keys((k, done) => {
-      const finish = (v) => { process.stdout.write(`\x1b[${items.length + 1}A\x1b[J`); done(); resolve(v); };
+      const finish = (v) => { finished = true; process.stdout.write(`\x1b[${items.length + 1}A\x1b[J`); done(); resolve(v); };
       if (k.name === 'up' || k.name === 'k') { i = move(i, -1, items.length); draw(true); }
       else if (k.name === 'down' || k.name === 'j') { i = move(i, 1, items.length); draw(true); }
       else if (k.name === 'return') finish(i);

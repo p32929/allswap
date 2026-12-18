@@ -6,6 +6,21 @@
 import os from 'node:os';
 import path from 'node:path';
 
+// Usage: GET chatgpt.com/backend-api/wham/usage (what codex's /status shows). Windows come back as
+// used_percent + limit_window_seconds + reset_at. The access token is a JWT; when it is about to expire
+// it is refreshed at auth.openai.com. Refresh tokens ROTATE, so the new tokens are saved (slot, and the
+// live file if active) before anything else happens; the refresh is skipped while codex is running.
+const windowLabel = (sec) => (sec % 86400 === 0 ? (sec === 604800 ? 'week' : `${sec / 86400}d`) : `${Math.round(sec / 3600)}h`);
+
+export function usageItems(u) {
+  const rl = u.rate_limit || {};
+  return [rl.primary_window, rl.secondary_window].filter(Boolean).map((w) => ({
+    label: windowLabel(w.limit_window_seconds),
+    percentLeft: Math.max(0, Math.round(100 - w.used_percent)),
+    resetsAt: w.reset_at ? new Date(w.reset_at * 1000).toISOString() : null,
+  }));
+}
+
 export default {
   id: 'codex',
   name: 'Codex',
@@ -18,5 +33,25 @@ export default {
     const email = JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url')).email;
     if (!email) throw new Error('no email in codex id_token');
     return email;
+  },
+  async usage(cred, { signal, persist, critical, running }) {
+    const file = this.files[0];
+    let auth = JSON.parse(Buffer.from(cred.files[file], 'base64').toString('utf8'));
+    const exp = JSON.parse(Buffer.from(auth.tokens.access_token.split('.')[1], 'base64url')).exp * 1000;
+    if (exp < Date.now() + 60000) {
+      if (running()) throw new Error('token expired; close codex to refresh');
+      const r = await critical((async () => {
+        const res = await fetch('https://auth.openai.com/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({ client_id: auth.tokens.oauth_provenance?.client_id, grant_type: 'refresh_token', refresh_token: auth.tokens.refresh_token }) });
+        if (!res.ok) throw new Error(res.status === 401 ? 'login expired, sign in again' : `token refresh failed (HTTP ${res.status})`);
+        const t = await res.json();
+        auth = { ...auth, last_refresh: new Date().toISOString(), tokens: { ...auth.tokens, ...Object.fromEntries(['id_token', 'access_token', 'refresh_token'].filter((k) => t[k]).map((k) => [k, t[k]])) } };
+        persist({ ...cred, files: { [file]: Buffer.from(JSON.stringify(auth, null, 2) + '\n').toString('base64') } }); // rotated tokens: save first
+      })());
+    }
+    const res = await fetch('https://chatgpt.com/backend-api/wham/usage', { signal,
+      headers: { authorization: `Bearer ${auth.tokens.access_token}`, 'chatgpt-account-id': auth.tokens.account_id, 'user-agent': 'codex_cli_rs/0.171.0' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status} from usage`);
+    return usageItems(await res.json());
   },
 };

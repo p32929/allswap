@@ -8,6 +8,7 @@
 // The label is the GitHub username. Process: `copilot` is a node loader that spawns a native
 // binary also named `copilot`, so pgrep -x copilot finds the native one.
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import * as kc from '../keychain.js';
@@ -21,6 +22,14 @@ function readCfg() {
   const text = fs.readFileSync(CONFIG, 'utf8');
   const i = text.indexOf('{');
   return { header: text.slice(0, i), cfg: JSON.parse(text.slice(i)) };
+}
+
+// Usage: Copilot keeps its token private (reading it prompts for Keychain access), so aswap can only
+// ask GitHub for a quota when the `gh` CLI is logged in as the same user (gh reads its own token, no prompt).
+export function usageItems(u) {
+  return Object.entries(u.quota_snapshots || {})
+    .filter(([, q]) => !q.unlimited && q.entitlement > 0)
+    .map(([id, q]) => ({ label: id.replace('premium_interactions', 'premium'), percentLeft: Math.round(q.percent_remaining), resetsAt: u.quota_reset_date_utc || u.quota_reset_date || null }));
 }
 
 export default {
@@ -50,5 +59,14 @@ export default {
       cfg.lastLoggedInUser = { host: u.host, login: u.login };
     }
     writeAtomic(CONFIG, header + JSON.stringify(cfg, null, 2) + '\n');
+  },
+  async usage(cred, { signal }) {
+    const r = spawnSync('gh', ['auth', 'token', '--user', cred.email], { encoding: 'utf8', timeout: 5000 });
+    if (r.error || r.status !== 0 || !r.stdout.trim()) throw new Error('n/a (Copilot keeps its token private; gh is not logged in as this user)');
+    const res = await fetch('https://api.github.com/copilot_internal/user', { signal, headers: { authorization: `token ${r.stdout.trim()}`, 'user-agent': 'aswap' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status} from github`);
+    const items = usageItems(await res.json());
+    if (!items.length) throw new Error('no metered quota on this plan');
+    return items;
   },
 };

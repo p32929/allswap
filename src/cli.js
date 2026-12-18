@@ -8,10 +8,11 @@ import agy from './providers/agy.js';
 import codex from './providers/codex.js';
 import copilot from './providers/copilot.js';
 import { select, confirm } from './menu.js';
+import * as use from './usage.js';
 
 const providers = { agy, codex, copilot };
 const BACKUP = 'aswap';
-const USAGE = `usage: aswap            open the interactive menu (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
+const USAGE = `usage: aswap            open the interactive menu (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
 // A login = a set of keychain items (provider.keychain.accounts, in precedence order; the
 // first one present decides the email) plus optional files. cred = { email, secrets: {account: value}, files, raw }.
@@ -144,6 +145,19 @@ function saveLive(p) {
   return live;
 }
 
+// Usage for all saved accounts of a tool. The live account's own (freshest) credential is used for
+// its slot; refreshed tokens are saved to the slot and, if that slot is live, to the live login.
+function usageCtx(p) {
+  const live = readLive(p);
+  const isLive = (slot) => live && live.email.toLowerCase() === slot.email.toLowerCase();
+  return {
+    getCred: (slot) => (isLive(slot) ? live : loadSlot(p, slot.number)),
+    persist: (slot, cred) => { saveSlot(p, slot.number, cred); if (isLive(slot)) writeLive(p, cred); },
+    running: () => runningPids(p).length > 0,
+    isLive,
+  };
+}
+
 const commands = {
   // Fully automatic: back up the live login, make the CLI forget it locally (NOT `logout`,
   // which can revoke the refresh token server-side), run the CLI's own login, save the result.
@@ -197,6 +211,16 @@ const commands = {
     console.log(`${p.id}: live login ${email}`);
     console.log(slot ? `active slot: ${slot.number}${data.active !== slot.number ? ` (stored label said ${data.active ?? 'none'}; corrected)` : ''}` : 'active slot: none (not saved; run add)');
     if (slot) console.log(`slot backup ${sameCred(live, loadSlot(p, slot.number)) ? 'matches live login' : 'differs from live login (token refreshed since last save)'}`);
+  },
+
+  async usage(p, arg) {
+    const data = load(p.id);
+    const slots = Object.values(data.slots);
+    if (!slots.length) return console.log(`no ${p.id} accounts saved`);
+    const ctx = usageCtx(p);
+    const cache = await use.fetchAll(p, slots, { ...ctx, cache: use.loadCache(p.id) });
+    if (arg === '--json') return console.log(JSON.stringify(slots.map((s) => ({ slot: s.number, email: s.email, active: !!ctx.isLive(s), ...cache[s.number] })), null, 2));
+    for (const s of slots) console.log(`${ctx.isLive(s) ? '*' : ' '} ${s.number}  ${s.email}   ${use.formatEntry(cache[s.number], false)}`);
   },
 
   switch(p, arg) {
@@ -257,8 +281,19 @@ async function runMenu() {
     const liveEmail = live && live.email;
     const slots = Object.values(data.slots);
     const isActive = (s) => liveEmail && s.email.toLowerCase() === liveEmail.toLowerCase();
-    const items = [...slots.map((s) => `${isActive(s) ? '●' : '○'} ${s.email}${isActive(s) ? '   (active)' : ''}`), '+ Add account', '- Remove account'];
-    const i = await select(`${p.name}: pick an account`, items);
+    // usage: show cached values at once, then refresh all accounts in parallel as results arrive
+    const cache = use.loadCache(p.id);
+    let pending = !!p.usage && slots.length > 0;
+    const abort = new AbortController();
+    const build = () => [...slots.map((s) => {
+      const line = p.usage ? use.formatEntry(cache[s.number], pending) : '';
+      return `${isActive(s) ? '●' : '○'} ${s.email}${isActive(s) ? '   (active)' : ''}   ${line}`.trimEnd();
+    }), '+ Add account', '- Remove account'];
+    let update = () => {};
+    const done = pending ? use.fetchAll(p, slots, { ...usageCtx(p), cache, signal: abort.signal, onResult: () => update(build()) }).then(() => { pending = false; update(build()); }) : null;
+    const i = await select(`${p.name}: pick an account`, build(), (u) => { update = u; });
+    abort.abort(); // stop waiting; fetchAll still finishes any token refresh it started
+    if (done) await done.catch(() => {});
     if (i === null) return;
     if (i < slots.length) return commands.switch(p, String(slots[i].number));
     if (i === slots.length) return commands.add(p);

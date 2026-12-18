@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { formatItems, formatEntry, resetIn, merge, STALE_MS } from '../src/usage.js';
+import { quotaItems } from '../src/providers/agy.js';
+import codex, { usageItems as codexItems } from '../src/providers/codex.js';
+import { usageItems as copilotItems } from '../src/providers/copilot.js';
+
+const NOW = Date.parse('2026-12-18T12:00:00Z');
+const iso = (ms) => new Date(NOW + ms).toISOString();
+
+test('resetIn buckets', () => {
+  assert.equal(resetIn(iso(3 * 86400e3), NOW), '3d');
+  assert.equal(resetIn(iso(5 * 3600e3), NOW), '5h');
+  assert.equal(resetIn(iso(25 * 60e3), NOW), '25m');
+  assert.equal(resetIn(iso(-1000), NOW), null);
+});
+
+test('formatItems shows the most limiting reset', () => {
+  const items = [{ label: '5h', percentLeft: 72, resetsAt: iso(3600e3 * 2) }, { label: 'week', percentLeft: 40, resetsAt: iso(3 * 86400e3) }];
+  assert.equal(formatItems(items, NOW), '5h: 72% left · week: 40% left (resets 3d)');
+});
+
+test('formatEntry: pending, cached-old, error, n/a', () => {
+  assert.equal(formatEntry(undefined, true, NOW), 'checking usage…');
+  const fresh = { at: NOW - 1000, items: [{ label: 'week', percentLeft: 9, resetsAt: null }] };
+  assert.equal(formatEntry(fresh, false, NOW), 'week: 9% left');
+  assert.match(formatEntry({ ...fresh, at: NOW - STALE_MS - 60000 }, true, NOW), /\(old, 6m ago\) ⟳$/);
+  assert.equal(formatEntry({ at: NOW, error: 'timed out' }, false, NOW), 'usage: ? (timed out)');
+  assert.equal(formatEntry({ at: NOW, error: 'n/a (private)' }, false, NOW), 'usage: n/a (private)');
+});
+
+test('merge keeps the last good items on failure', () => {
+  const good = merge(undefined, { items: [{ label: 'x', percentLeft: 1 }] }, 100);
+  const bad = merge(good, { error: 'boom' }, 200);
+  assert.deepEqual(bad.items, good.items);
+  assert.equal(bad.at, 100);
+  assert.equal(formatEntry(bad, false, 100).includes('(old'), true);
+});
+
+test('provider parsers', () => {
+  assert.deepEqual(quotaItems({ groups: [{ buckets: [{ window: 'weekly', remainingFraction: 0, resetTime: 'T' }] }] }), [{ label: 'week', percentLeft: 0, resetsAt: 'T' }]);
+  assert.deepEqual(quotaItems({ groups: [{ buckets: [{ remainingFraction: 1 }, { remainingFraction: 0.5 }] }] }), [{ label: 'quota', percentLeft: 50, resetsAt: null }]);
+  const c = codexItems({ rate_limit: { primary_window: { used_percent: 28, limit_window_seconds: 18000, reset_at: 1 }, secondary_window: { used_percent: 60.4, limit_window_seconds: 604800, reset_at: 2 } } });
+  assert.deepEqual(c.map((i) => [i.label, i.percentLeft]), [['5h', 72], ['week', 40]]);
+  const g = copilotItems({ quota_reset_date: '2027-01-01', quota_snapshots: { chat: { entitlement: 200, percent_remaining: 10 }, completions: { unlimited: true, entitlement: 0 } } });
+  assert.deepEqual(g, [{ label: 'chat', percentLeft: 10, resetsAt: '2027-01-01' }]);
+});
+
+test('codex refresh: rotated tokens are persisted before the usage call', async () => {
+  const jwt = (exp) => `h.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`;
+  const auth = { tokens: { access_token: jwt(1), refresh_token: 'old-rt', account_id: 'acct', oauth_provenance: { client_id: 'cid' } } };
+  const cred = { email: 'a@b.c', secrets: {}, files: { [codex.files[0]]: Buffer.from(JSON.stringify(auth)).toString('base64') } };
+  const order = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    order.push(String(url).includes('oauth/token') ? 'refresh' : 'usage');
+    return String(url).includes('oauth/token')
+      ? Response.json({ access_token: jwt(9999999999), refresh_token: 'new-rt' })
+      : Response.json({ rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 18000 } } });
+  };
+  try {
+    let saved;
+    const items = await codex.usage(cred, { signal: undefined, running: () => false, critical: (p) => p, persist: (c) => { order.push('persist'); saved = JSON.parse(Buffer.from(Object.values(c.files)[0], 'base64')); } });
+    assert.deepEqual(order, ['refresh', 'persist', 'usage']);
+    assert.equal(saved.tokens.refresh_token, 'new-rt');
+    assert.equal(items[0].percentLeft, 90);
+    await assert.rejects(codex.usage(cred, { running: () => true, critical: (p) => p, persist() {} }), /close codex/);
+  } finally { globalThis.fetch = realFetch; }
+});

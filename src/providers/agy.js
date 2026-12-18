@@ -5,8 +5,65 @@
 // `antigravity-unified-session` (empty marker file in ~/.gemini, created by login) switches agy to
 // the unified item: with it present agy ignores the legacy item ("not logged in"); without it, the reverse.
 // `accounts` is in precedence order; the first present one decides the account. installation_id etc. are per-install, not per-account.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cliDir, writeAtomic } from '../store.js';
+
+// Usage: the same two calls `agy usage` makes (loadCodeAssist, then retrieveUserQuotaSummary).
+// Access tokens last ~1h, so stale ones are refreshed at Google with agy's own OAuth client. The two
+// client ids ship inside the agy binary (public); each login type uses its own. Client secrets are not
+// kept in this repo: they are read from the installed agy binary the first time and cached (0600).
+const API = 'https://cloudcode-pa.googleapis.com/v1internal:';
+const UA = 'antigravity/cli/1.6.0 (aidev_client; os_type=darwin; arch=arm64; auth_method=consumer; datacollection_opt_in=false; telemetry_force_disabled=true)';
+const CLIENT_IDS = {
+  'antigravity-unified': '884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com',
+  antigravity: '1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com',
+};
+const decode = (v) => JSON.parse(Buffer.from(v.replace(/^go-keyring-base64:/, ''), 'base64').toString('utf8'));
+const encode = (o) => 'go-keyring-base64:' + Buffer.from(JSON.stringify(o)).toString('base64');
+const oauthFile = () => path.join(cliDir('agy'), 'oauth.json');
+
+function agySecrets() {
+  const dirs = (process.env.PATH || '').split(path.delimiter);
+  const bin = dirs.map((d) => path.join(d, 'agy')).find((f) => fs.existsSync(f));
+  if (!bin) throw new Error('agy binary not found (needed once to refresh tokens)');
+  return [...new Set(fs.readFileSync(fs.realpathSync(bin)).toString('latin1').match(/GOCSPX-[A-Za-z0-9_-]{28}/g) || [])];
+}
+
+async function refresh(clientId, refreshToken) {
+  let cache = {};
+  try { cache = JSON.parse(fs.readFileSync(oauthFile(), 'utf8')); } catch {}
+  const tryOne = async (secret) => {
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: clientId, client_secret: secret, refresh_token: refreshToken, grant_type: 'refresh_token' }), signal: AbortSignal.timeout(15000) });
+    return { r, body: await r.json().catch(() => ({})) };
+  };
+  const candidates = cache[clientId] ? [cache[clientId]] : agySecrets();
+  for (const secret of candidates) {
+    const { r, body } = await tryOne(secret);
+    if (r.ok) { if (cache[clientId] !== secret) writeAtomic(oauthFile(), JSON.stringify({ ...cache, [clientId]: secret })); return body; }
+    if (body.error === 'invalid_grant') throw new Error('login expired, sign in again');
+  }
+  if (cache[clientId]) { delete cache[clientId]; writeAtomic(oauthFile(), JSON.stringify(cache)); }
+  throw new Error('token refresh failed');
+}
+
+const post = async (token, method, body, signal) => {
+  const r = await fetch(API + method, { method: 'POST', signal, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': UA }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`HTTP ${r.status} from ${method}`);
+  return r.json();
+};
+
+// Buckets with a window become one item each; the rest collapse to the lowest one ("quota").
+export function quotaItems(summary) {
+  const buckets = (summary.groups || []).flatMap((g) => g.buckets || []);
+  const win = (w) => (/5|five/i.test(w) ? '5h' : /week/i.test(w) ? 'week' : /day/i.test(w) ? 'day' : w);
+  const items = buckets.filter((b) => b.window).map((b) => ({ label: win(b.window), percentLeft: Math.round((b.remainingFraction ?? 0) * 100), resetsAt: b.resetTime || null }));
+  const plain = buckets.filter((b) => !b.window);
+  if (plain.length) items.push({ label: 'quota', percentLeft: Math.round(Math.min(...plain.map((b) => b.remainingFraction ?? 0)) * 100), resetsAt: null });
+  return items;
+}
 
 export default {
   id: 'agy',
@@ -21,5 +78,19 @@ export default {
     const email = JSON.parse(json).id_token_email;
     if (!email) throw new Error('no id_token_email in agy credential');
     return email;
+  },
+  async usage(cred, { signal, persist }) {
+    const key = ['antigravity-unified', 'antigravity'].find((k) => cred.secrets[k]);
+    if (!key) throw new Error('no token');
+    let obj = decode(cred.secrets[key]);
+    if (Date.parse(obj.token.expiry) < Date.now() + 60000) { // expired: refresh, then save back
+      const t = await refresh(CLIENT_IDS[key], obj.token.refresh_token);
+      obj = { ...obj, token: { ...obj.token, access_token: t.access_token, expiry: new Date(Date.now() + t.expires_in * 1000).toISOString(), expires_in: t.expires_in } };
+      persist({ ...cred, secrets: { ...cred.secrets, [key]: encode(obj) } });
+    }
+    const token = obj.token.access_token;
+    const load = await post(token, 'loadCodeAssist', { metadata: { ideType: 'ANTIGRAVITY' } }, signal);
+    const project = typeof load.cloudaicompanionProject === 'string' ? load.cloudaicompanionProject : load.cloudaicompanionProject?.id;
+    return quotaItems(await post(token, 'retrieveUserQuotaSummary', project ? { project } : {}, signal));
   },
 };
