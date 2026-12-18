@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>aswap — TUI options</title>
+<style>
+  :root { --bg:#0d1117; --fg:#c9d1d9; --dim:#6e7681; --line:#30363d; --acc:#3fb950; --sel:#1f6feb; --warn:#d29922; --bad:#f85149; --cyan:#39c5cf; }
+  body { margin:0; padding:32px; background:#161b22; color:#e6edf3; font:15px/1.5 -apple-system, system-ui, sans-serif; }
+  h1 { margin:0 0 4px; } p.lead { color:#8b949e; margin:0 0 32px; }
+  section { margin-bottom:56px; }
+  h2 { margin:0 0 4px; font-size:20px; } h2 span { color:var(--acc); }
+  .why { color:#8b949e; margin:0 0 14px; max-width:900px; }
+  .term { background:var(--bg); border:1px solid var(--line); border-radius:10px; overflow:hidden; max-width:1000px;
+          font:13.5px/1.65 "SF Mono", Menlo, Consolas, monospace; color:var(--fg); box-shadow:0 10px 30px #0008; }
+  .bar { background:#21262d; padding:6px 12px; color:var(--dim); font-size:12px; }
+  .bar i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  .dim { color:var(--dim); } .acc { color:var(--acc); } .warn { color:var(--warn); } .bad { color:var(--bad); } .cyan { color:var(--cyan); } b { color:#fff; }
+  .row { display:flex; } .grow { flex:1; }
+  .side { width:210px; border-right:1px solid var(--line); padding:10px 0; }
+  .side div { padding:1px 14px; } .side .on { background:#1f6feb33; border-left:3px solid var(--sel); padding-left:11px; color:#fff; }
+  .main { padding:10px 16px; }
+  .head { display:flex; justify-content:space-between; margin-bottom:8px; }
+  table { border-collapse:collapse; width:100%; } th { text-align:left; color:var(--dim); font-weight:normal; padding:2px 10px 4px 0; border-bottom:1px solid var(--line); }
+  td { padding:3px 10px 3px 0; white-space:nowrap; } tr.sel td { background:#1f6feb40; } tr.sel td:first-child { box-shadow:inset 3px 0 var(--sel); }
+  .meter { letter-spacing:-1px; }
+  .keys { border-top:1px solid var(--line); padding:6px 14px; color:var(--dim); } .keys b { color:var(--cyan); font-weight:normal; }
+  .tabs { display:flex; gap:4px; padding:8px 14px 0; border-bottom:1px solid var(--line); }
+  .tabs div { padding:3px 14px; border:1px solid transparent; border-bottom:none; border-radius:6px 6px 0 0; color:var(--dim); }
+  .tabs .on { border-color:var(--line); color:#fff; background:var(--bg); margin-bottom:-1px; }
+  .group { color:var(--cyan); padding-top:10px; }
+  .detail { border-top:1px solid var(--line); padding:8px 16px; }
+</style>
+</head>
+<body>
+<h1>aswap: pick a TUI layout</h1>
+<p class="lead">All three use the same keys: one key per action, no nested menus. Reply with A, B or C, plus anything you'd change.</p>
+
+<!-- ───────── A ───────── -->
+<section>
+  <h2><span>A</span> · Sidebar + table <span style="color:#8b949e;font-weight:normal">(recommended)</span></h2>
+  <p class="why">Tools on the left, the selected tool's accounts in a table on the right. ←/→ or Tab moves between the sidebar and the table. Usage is shown as bars, so you can see at a glance which account has quota left.</p>
+  <div class="term">
+    <div class="bar"><i style="background:#f85149"></i><i style="background:#d29922"></i><i style="background:#3fb950"></i>&nbsp; aswap</div>
+    <div class="row">
+      <div class="side">
+        <div class="dim">TOOLS</div>
+        <div class="on">Antigravity <span class="dim" style="float:right">2</span></div>
+        <div>Codex <span class="dim" style="float:right">2</span></div>
+        <div>GitHub Copilot <span class="dim" style="float:right">1</span></div>
+        <div>&nbsp;</div><div>&nbsp;</div><div>&nbsp;</div>
+        <div class="warn">⚠ agy is running</div>
+        <div class="dim">&nbsp;&nbsp;press k to close</div>
+      </div>
+      <div class="main grow">
+        <div class="head"><b>Antigravity</b><span class="dim">⟳ updated 1m ago</span></div>
+        <table>
+          <tr><th></th><th>ACCOUNT</th><th>5-HOUR</th><th>WEEK</th><th>RESETS</th></tr>
+          <tr class="sel"><td>&nbsp;<span class="acc">●</span></td><td><b>alice@example.com</b> <span class="acc">active</span></td><td><span class="meter acc">██████████</span> 100%</td><td><span class="meter acc">████████</span><span class="dim meter">░░</span>&nbsp; 82%</td><td>3d 4h</td></tr>
+          <tr><td>&nbsp;<span class="dim">○</span></td><td>bob@example.com</td><td><span class="meter dim">░░░░░░░░░░</span>&nbsp;&nbsp;&nbsp;<span class="bad">0%</span></td><td><span class="meter warn">███</span><span class="dim meter">░░░░░░░</span>&nbsp; 31%</td><td class="warn">2h 10m</td></tr>
+          <tr><td></td><td class="dim">+ add account</td><td></td><td></td><td></td></tr>
+        </table>
+        <div style="height:60px"></div>
+      </div>
+    </div>
+    <div class="keys"><b>↑↓</b> move &nbsp; <b>←→</b> tools/accounts &nbsp; <b>enter</b> switch &nbsp; <b>a</b> add &nbsp; <b>d</b> remove &nbsp; <b>r</b> refresh &nbsp; <b>k</b> close running &nbsp; <b>q</b> quit</div>
+  </div>
+</section>
+
+<!-- ───────── B ───────── -->
+<section>
+  <h2><span>B</span> · Tabs on top + table + detail panel</h2>
+  <p class="why">Tools are tabs across the top: ←/→ or 1–9 jumps between them. Below is one table, plus a detail panel for the selected account with plan and exact reset times. It's wider, and leaves room for more columns later.</p>
+  <div class="term">
+    <div class="bar"><i style="background:#f85149"></i><i style="background:#d29922"></i><i style="background:#3fb950"></i>&nbsp; aswap</div>
+    <div class="tabs"><div class="on">1 Antigravity (2)</div><div>2 Codex (2)</div><div>3 Copilot (1)</div><div class="grow"></div><div class="warn" style="color:var(--warn)">⚠ agy running · k</div></div>
+    <div class="main">
+      <table>
+        <tr><th></th><th>ACCOUNT</th><th>5-HOUR LEFT</th><th>WEEK LEFT</th><th>STATUS</th></tr>
+        <tr><td>&nbsp;<span class="acc">●</span></td><td>alice@example.com</td><td><span class="acc">100%</span></td><td><span class="acc">82%</span></td><td class="acc">active</td></tr>
+        <tr class="sel"><td>&nbsp;<span class="dim">○</span></td><td><b>bob@example.com</b></td><td><span class="bad">0%</span></td><td><span class="warn">31%</span></td><td class="dim">limited</td></tr>
+      </table>
+    </div>
+    <div class="detail">
+      <b>bob@example.com</b> <span class="dim">· slot 1 · added 17 Dec</span><br>
+      <span class="dim">plan</span> Antigravity Starter &nbsp;&nbsp; <span class="dim">5h resets</span> <span class="warn">in 2h 10m (18:40)</span> &nbsp;&nbsp; <span class="dim">week resets</span> in 3d 4h<br>
+      <span class="dim">last checked 1m ago</span>
+    </div>
+    <div class="keys"><b>←→</b> tool &nbsp; <b>↑↓</b> account &nbsp; <b>enter</b> switch &nbsp; <b>a</b> add &nbsp; <b>d</b> remove &nbsp; <b>r</b> refresh &nbsp; <b>q</b> quit</div>
+  </div>
+</section>
+
+<!-- ───────── C ───────── -->
+<section>
+  <h2><span>C</span> · One dashboard, everything visible</h2>
+  <p class="why">No switching tools: every tool and account is in one list, grouped by tool. ↑/↓ goes through all of them. It's best for seeing all usage at once, which also suits auto-switch later, but it gets long once you have many tools.</p>
+  <div class="term">
+    <div class="bar"><i style="background:#f85149"></i><i style="background:#d29922"></i><i style="background:#3fb950"></i>&nbsp; aswap · 5 accounts across 3 tools</div>
+    <div class="main">
+      <table>
+        <tr><th></th><th>ACCOUNT</th><th>5-HOUR</th><th>WEEK</th><th>RESETS</th></tr>
+        <tr><td colspan="5" class="group">Antigravity <span class="warn">⚠ running</span></td></tr>
+        <tr class="sel"><td>&nbsp;<span class="acc">●</span></td><td><b>alice@example.com</b></td><td><span class="meter acc">██████████</span> 100%</td><td><span class="meter acc">████████</span><span class="dim meter">░░</span>&nbsp; 82%</td><td>3d 4h</td></tr>
+        <tr><td>&nbsp;<span class="dim">○</span></td><td>bob@example.com</td><td><span class="meter dim">░░░░░░░░░░</span>&nbsp;&nbsp;&nbsp;<span class="bad">0%</span></td><td><span class="meter warn">███</span><span class="dim meter">░░░░░░░</span>&nbsp; 31%</td><td class="warn">2h 10m</td></tr>
+        <tr><td colspan="5" class="group">Codex</td></tr>
+        <tr><td>&nbsp;<span class="acc">●</span></td><td>alice@example.com</td><td><span class="meter acc">███████</span><span class="dim meter">░░░</span>&nbsp; 72%</td><td><span class="meter warn">████</span><span class="dim meter">░░░░░░</span>&nbsp; 40%</td><td>3d</td></tr>
+        <tr><td>&nbsp;<span class="dim">○</span></td><td>carol@example.com</td><td><span class="meter acc">██████████</span> 100%</td><td><span class="meter acc">█████████</span><span class="dim meter">░</span>&nbsp; 91%</td><td>5d</td></tr>
+        <tr><td colspan="5" class="group">GitHub Copilot</td></tr>
+        <tr><td>&nbsp;<span class="acc">●</span></td><td>dave-gh</td><td colspan="2" class="dim">usage n/a</td><td></td></tr>
+      </table>
+    </div>
+    <div class="keys"><b>↑↓</b> move &nbsp; <b>enter</b> switch &nbsp; <b>a</b> add (to this tool) &nbsp; <b>d</b> remove &nbsp; <b>r</b> refresh &nbsp; <b>k</b> close running &nbsp; <b>q</b> quit</div>
+  </div>
+</section>
+</body>
+</html>
