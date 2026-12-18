@@ -106,7 +106,7 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       let live = null;
       try { live = api.readLive(p); api.adopt?.(p, live); } catch {}
       let slots;
-      try { slots = api.slots(p); } catch { continue; } // e.g. cswap not installed
+      try { slots = api.slots(p); } catch { continue; } // e.g. a tool this OS does not support
       const cur = live && slots.find((s) => s.email.toLowerCase() === live.email.toLowerCase());
       if (slots.length < 2 || !cur) continue;
       const cache = await use.fetchAll(p, slots, { ...api.usageCtx(p), cache: use.loadCache(p.id) });

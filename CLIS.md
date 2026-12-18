@@ -1,6 +1,6 @@
 # aswap — supported CLIs
 
-- [x] Claude Code (`claude`, via cswap) — macOS / Linux / Windows: ✓ / yes / yes (cswap supports all three)
+- [x] Claude Code (`claude`) — macOS / Linux / Windows: ✓ / untested / untested (Keychain item or ~/.claude/.credentials.json; ~/.claude.json oauthAccount)
 - [x] Antigravity (`agy`) — macOS / Linux / Windows: ✓ / macOS-only / macOS-only (go-keyring items)
 - [x] Codex (`codex`) — macOS / Linux / Windows: ✓ / yes / yes (~/.codex/auth.json)
 - [x] GitHub Copilot (`copilot`) — macOS / Linux / Windows: ✓ / yes / yes (config file; usage cache path guessed)

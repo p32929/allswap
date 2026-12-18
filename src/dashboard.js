@@ -76,7 +76,7 @@ export async function dashboard(api) {
       try { live = api.readLive(p); api.adopt?.(p, live); } catch {} // unsaved live login -> saved, so it shows
       const email = live?.email?.toLowerCase();
       let slots = [], note = null;
-      try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. cswap not installed
+      try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
       return { p, slots, note, isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel];

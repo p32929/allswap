@@ -5,7 +5,7 @@ import * as kc from './keychain.js';
 import * as secrets from './secrets.js';
 import * as procs from './procs.js';
 import * as acc from './accounts.js';
-import { load, save, slotDir, writeAtomic } from './store.js';
+import { load, save, slotDir, cliDir, writeAtomic } from './store.js';
 import claude from './providers/claude.js';
 import agy from './providers/agy.js';
 import codex from './providers/codex.js';
@@ -56,7 +56,6 @@ function mkCred(p, raw, files) {
 
 function readLive(p) {
   if (!supported(p)) return null;
-  if (p.external) { try { const a = p.external.list().find((x) => x.active); return a ? { email: a.email } : null; } catch { return null; } }
   if (p.read) return p.read(); // provider-specific read (login state lives inside a shared config file)
   const raw = {};
   for (const a of items(p)) { const v = kc.get(p.keychain.service, a); if (v !== null) raw[a] = v; }
@@ -140,8 +139,28 @@ const activeSlot = (data, email) => acc.findByEmail(data, email);
 // Save the live login into its slot (new slot if the email is new). Returns it, or null if logged out.
 // A logged-in account that aswap hasn't saved yet (e.g. logged in before aswap existed) is saved
 // automatically, so every account shows without having to "add" it first. Returns true if it saved one.
+// One-time import of accounts another tool saved before (p.importExisting). A marker file stops it from running
+// again, with its skip notes; delete ~/.aswap/<cli>/imported.json to retry.
+const importMarker = (p) => path.join(cliDir(p.id), 'imported.json');
+function importOnce(p, live) {
+  if (!p.importExisting || fs.existsSync(importMarker(p))) return;
+  let r;
+  try { r = p.importExisting({ skipEmail: live?.email }); } catch (e) { r = { creds: [], notes: [`import failed: ${e.message}`] }; }
+  if (!r) return; // nothing to import
+  let n = 0;
+  for (const cred of r.creds) {
+    if (activeSlot(load(p.id), cred.email)) continue;
+    const u = acc.upsert(load(p.id), cred.email);
+    saveSlot(p, u.number, cred);
+    save(p.id, u.data);
+    n++;
+  }
+  writeAtomic(importMarker(p), JSON.stringify({ at: new Date().toISOString(), imported: n, notes: r.notes }, null, 2) + '\n');
+}
+
 function adopt(p, live = readLive(p)) {
-  if (p.external || !live || activeSlot(load(p.id), live.email)) return false;
+  if (supported(p)) importOnce(p, live);
+  if (!live || activeSlot(load(p.id), live.email)) return false;
   const r = acc.upsert(load(p.id), live.email);
   saveSlot(p, r.number, live);
   save(p.id, { ...r.data, active: r.number });
@@ -159,15 +178,10 @@ function saveLive(p) {
 
 // Usage for all saved accounts of a tool. The live account's own (freshest) credential is used for
 // its slot; refreshed tokens are saved to the slot and, if that slot is live, to the live login.
-// Saved accounts of a tool: [{ number, email }]. External tools (cswap) own their slots; may throw (e.g. not installed).
-const slotsOf = (p) => (!supported(p) ? (() => { throw new Error(UNSUPPORTED); })() : p.external ? p.external.list().map(({ number, email }) => ({ number, email })) : Object.values(load(p.id).slots));
+// Saved accounts of a tool: [{ number, email }]. Throws for a tool this OS doesn't support.
+const slotsOf = (p) => { if (!supported(p)) throw new Error(UNSUPPORTED); return Object.values(load(p.id).slots); };
 
 function usageCtx(p) {
-  if (p.external) { // one list call serves every account
-    let all;
-    const get = () => (all ??= p.external.list());
-    return { getCred: (slot) => get().find((a) => a.number === slot.number) ?? (() => { throw new Error('account not found in cswap'); })(), persist() {}, running: () => runningPids(p).length > 0, isLive: (slot) => get().some((a) => a.number === slot.number && a.active) };
-  }
   const live = readLive(p);
   const isLive = (slot) => live && live.email.toLowerCase() === slot.email.toLowerCase();
   return {
@@ -178,28 +192,17 @@ function usageCtx(p) {
   };
 }
 
-// Tools that delegate everything (p.external): same commands, no aswap slots.
-const bySlot = (p, arg) => { const all = p.external.list(); return acc.resolve({ slots: Object.fromEntries(all.map((a) => [a.number, a])) }, arg); };
-const ext = {
-  list(p) {
-    const all = p.external.list();
-    if (!all.length) return console.log(`no ${p.id} accounts saved. Run: aswap ${p.id} add`);
-    for (const a of all) console.log(`${a.active ? '*' : ' '} ${a.number}  ${a.email}`);
-  },
-  status(p) {
-    const a = p.external.list().find((x) => x.active);
-    console.log(a ? `${p.id}: live login ${a.email}\nactive slot: ${a.number}` : `${p.id}: not logged in`);
-  },
-  switch(p, arg) { const t = bySlot(p, arg); warnIfRunning(p); p.external.switch(t.number); console.log(`Switched to slot ${t.number}: ${t.email}`); },
-  remove(p, arg) { const t = bySlot(p, arg); p.external.remove(t.number); console.log(`Removed slot ${t.number}: ${t.email}`); },
-  add(p) { p.external.add(); console.log('Added. Run: aswap claude list'); },
-};
-
 const commands = {
   // Fully automatic: back up the live login, make the CLI forget it locally (NOT `logout`,
   // which can revoke the refresh token server-side), run the CLI's own login, save the result.
   async add(p) {
-    if (p.external) return ext.add(p);
+    if (p.signIn) { // the provider signs in somewhere safe: the live login is never touched
+      const fresh = await p.signIn();
+      const r = acc.upsert(load(p.id), fresh.email);
+      saveSlot(p, r.number, fresh);
+      save(p.id, r.data);
+      return console.log(`Added ${fresh.email}${r.created ? '' : ' (already saved; slot updated)'}. Switch to it with: aswap ${p.id} switch ${r.number}`);
+    }
     console.log('Saving your current login first…');
     const live = saveLive(p); // 1. nothing is lost: save the current login first
     warnIfRunning(p);
@@ -231,7 +234,6 @@ const commands = {
   },
 
   list(p) {
-    if (p.external) return ext.list(p);
     const live = readLive(p);
     adopt(p, live);
     const data = load(p.id);
@@ -246,13 +248,13 @@ const commands = {
   },
 
   status(p) {
-    if (p.external) return ext.status(p);
     const data = load(p.id);
     const live = readLive(p);
     if (!live) return console.log(`${p.id}: not logged in`);
     const email = live.email;
     const slot = activeSlot(data, email);
     console.log(`${p.id}: live login ${email}`);
+    try { for (const n of JSON.parse(fs.readFileSync(importMarker(p), 'utf8')).notes ?? []) console.log(`import: ${n}`); } catch {}
     console.log(slot ? `active slot: ${slot.number}${data.active !== slot.number ? ` (stored label said ${data.active ?? 'none'}; corrected)` : ''}` : 'active slot: none (not saved; run add)');
     if (slot) console.log(`slot backup ${sameCred(live, loadSlot(p, slot.number)) ? 'matches live login' : 'differs from live login (token refreshed since last save)'}`);
   },
@@ -268,7 +270,6 @@ const commands = {
   },
 
   switch(p, arg) {
-    if (p.external) return ext.switch(p, arg);
     const data = load(p.id);
     const target = acc.resolve(data, arg);
     const targetCred = loadSlot(p, target.number);
@@ -302,7 +303,6 @@ const commands = {
   },
 
   remove(p, arg) {
-    if (p.external) return ext.remove(p, arg);
     const data = load(p.id);
     const s = acc.resolve(data, arg);
     for (const a of items(p)) secrets.del(p.id, s.number, a);
@@ -330,4 +330,4 @@ export async function main(argv) {
 }
 
 // exported for tests/ad-hoc use
-export { saveLive, commands, providers, readLive, writeLive };
+export { saveLive, commands, providers, readLive, writeLive, adopt, usageCtx };

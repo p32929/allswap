@@ -70,7 +70,7 @@ Example: `aswap codex switch bob@example.com`
 
 | Tool | `<tool>` | macOS | Linux | Windows |
 |---|---|---|---|---|
-| Claude Code ¹ | `claude` | ✓ | ✓ | ✓ |
+| Claude Code | `claude` | ✓ | ✓ | ✓ |
 | Antigravity | `agy` | ✓ | – | – |
 | Codex | `codex` | ✓ | ✓ | ✓ |
 | GitHub Copilot | `copilot` | ✓ | ✓ | ✓ |
@@ -85,8 +85,6 @@ Example: `aswap codex switch bob@example.com`
 | Kiro | `kiro` | ✓ | ✓ | ✓ |
 | Cursor | `cursor` | ✓ | – | – |
 | OB-1 | `ob1` | ✓ | ✓ | ✓ |
-
-¹ Needs [claude-swap](https://pypi.org/project/claude-swap/): `uv tool install claude-swap` or `pipx install claude-swap`.
 
 ## Is it safe?
 
