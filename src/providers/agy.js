@@ -57,14 +57,27 @@ const post = async (token, method, body, signal) => {
 
 // Buckets with a window become one item each; the rest collapse to the lowest one ("quota").
 // With several model groups (e.g. "Gemini Models", "Claude Models"), labels get the group's first word.
+// retrieveUserQuotaSummary (proto QuotaSummary): groups[].buckets[] (or a flat buckets[]) of { bucketId, displayName, window |
+// refreshWindowLabel, remainingFraction, disabled, resetTime }. A bucket is one model's quota; models share windows, so
+// buckets with the same label (group + window) collapse to the most limiting one. Windowless buckets collapse to "quota".
 export function quotaItems(summary) {
-  const groups = summary.groups || [];
+  const groups = Array.isArray(summary?.groups) ? summary.groups : [];
   const gname = (g) => String(g.displayName ?? g.name ?? g.title ?? '').split(/\s+/)[0].toLowerCase();
-  const buckets = groups.flatMap((g) => (g.buckets || []).map((b) => ({ ...b, _g: groups.length > 1 ? gname(g) : '' })));
-  const win = (w) => (/5|five/i.test(w) ? '5h' : /week/i.test(w) ? 'week' : /day/i.test(w) ? 'day' : w);
-  const items = buckets.filter((b) => b.window).map((b) => ({ label: (b._g ? `${b._g} ` : '') + win(b.window), percentLeft: Math.round((b.remainingFraction ?? 0) * 100), resetsAt: b.resetTime || null }));
-  const plain = buckets.filter((b) => !b.window);
-  if (plain.length) items.push({ label: 'quota', percentLeft: Math.round(Math.min(...plain.map((b) => b.remainingFraction ?? 0)) * 100), resetsAt: null });
+  const buckets = [
+    ...groups.flatMap((g) => (g?.buckets || []).map((b) => ({ ...b, _g: groups.length > 1 ? gname(g) : '' }))),
+    ...(Array.isArray(summary?.buckets) ? summary.buckets.map((b) => ({ ...b, _g: '' })) : []),
+  ].filter((b) => b && typeof b === 'object' && !b.disabled);
+  const win = (w) => (/5\s*-?\s*h|five/i.test(w) ? '5h' : /week/i.test(w) ? 'week' : /month/i.test(w) ? 'month' : /day|daily/i.test(w) ? 'day' : /(\d+)\s*-?\s*h/i.exec(w)?.[0].replace(/\s|-/g, '') || String(w).toLowerCase().slice(0, 8));
+  const pct = (b) => Math.max(0, Math.min(100, Math.round((Number(b.remainingFraction) || 0) * 100)));
+  const items = [];
+  const put = (label, b) => {
+    const cur = items.find((i) => i.label === label);
+    const next = { label, percentLeft: pct(b), resetsAt: b.resetTime || null };
+    if (!cur) items.push(next); else if (next.percentLeft < cur.percentLeft) Object.assign(cur, next);
+  };
+  for (const b of buckets) { const w = b.window || b.refreshWindowLabel; if (w) put((b._g ? `${b._g} ` : '') + win(w), b); }
+  const plain = buckets.filter((b) => !(b.window || b.refreshWindowLabel));
+  if (plain.length) items.push({ label: 'quota', percentLeft: Math.min(...plain.map(pct)), resetsAt: null });
   return items;
 }
 

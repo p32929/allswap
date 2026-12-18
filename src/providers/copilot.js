@@ -32,10 +32,25 @@ function readCfg() {
 // time Copilot ran as that user, and only has the legacy quota_snapshots.
 const USER_CACHE = path.join(process.env.COPILOT_CACHE_HOME || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Caches', 'copilot') : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'copilot') : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'copilot')), 'copilot-user-cache.json');
 
+// copilot_internal/user. Paid plans (Pro/Pro+/Business/Enterprise) put chat/completions as `unlimited` (skipped) and
+// meter premium_interactions with overage_permitted / overage_count; the older free schema has limited_user_quotas
+// (remaining) + monthly_quotas (totals) + limited_user_reset_date instead of quota_snapshots.
 export function usageItems(u) {
-  return Object.entries(u.quota_snapshots || {})
-    .filter(([, q]) => !q.unlimited && q.entitlement > 0)
-    .map(([id, q]) => ({ label: id.replace('premium_interactions', 'premium'), percentLeft: Math.round(q.percent_remaining), resetsAt: u.quota_reset_date_utc || u.quota_reset_date || null }));
+  const reset = u?.quota_reset_date_utc || u?.quota_reset_date || u?.limited_user_reset_date || null;
+  const items = [];
+  for (const [id, q] of Object.entries(u?.quota_snapshots || {})) {
+    if (!q || q.unlimited || !(q.entitlement > 0)) continue;
+    const pct = typeof q.percent_remaining === 'number' ? q.percent_remaining : typeof q.quota_remaining === 'number' ? (q.quota_remaining / q.entitlement) * 100 : null;
+    if (pct === null) continue;
+    items.push({ label: id.replace('premium_interactions', 'premium').replace(/_/g, ' ').slice(0, 12), percentLeft: Math.max(0, Math.min(100, Math.round(pct))), resetsAt: reset, ...(q.overage_count > 0 ? { note: `${q.overage_count} overage` } : {}) });
+  }
+  if (!items.length) { // legacy free schema
+    for (const [id, total] of Object.entries(u?.monthly_quotas || {})) {
+      const rem = u.limited_user_quotas?.[id];
+      if (total > 0 && typeof rem === 'number') items.push({ label: id.slice(0, 12), percentLeft: Math.max(0, Math.min(100, Math.round((rem / total) * 100))), resetsAt: reset });
+    }
+  }
+  return items;
 }
 
 // text = file contents (it starts with // comment lines). Returns { items, at } for the login, or null.

@@ -25,17 +25,20 @@ export function labelOf(profile) {
   return profile.email || profile.name || (profile.id ? `freebuff ${String(profile.id).slice(0, 8)}` : null);
 }
 
-// s = the /api/v1/freebuff/session response (shape documented above).
+// s = the /api/v1/freebuff/session response (shape documented above). freebucks.daily is the daily allowance; any other
+// freebucks pool with { limit, remaining, resetAt } (e.g. weekly / monthly on subscriptions) is listed the same way, and
+// the wallet (pay-as-you-go top-up, no total) rides along as a note. Per-model rateLimitsByModel and the plan tier table
+// are not account-wide limits and are ignored.
 export function sessionItems(s) {
   const d = s?.freebucks?.daily;
   if (!d || typeof d.remaining !== 'number' || !(d.limit > 0)) throw new Error('unexpected session response');
   const wallet = s.freebucks.wallet?.balance;
-  return [{
-    label: 'daily',
-    percentLeft: Math.max(0, Math.min(100, Math.round((d.remaining / d.limit) * 100))),
-    resetsAt: d.resetAt || null,
-    note: wallet > 0 ? `+${wallet} wallet` : `${d.remaining}/${d.limit}`,
-  }];
+  const pct = (p) => Math.max(0, Math.min(100, Math.round((p.remaining / p.limit) * 100)));
+  const items = [{ label: 'daily', percentLeft: pct(d), resetsAt: d.resetAt || null, note: wallet > 0 ? `+${wallet} wallet` : `${d.remaining}/${d.limit}` }];
+  for (const [k, p] of Object.entries(s.freebucks)) {
+    if (k !== 'daily' && p && typeof p === 'object' && p.limit > 0 && typeof p.remaining === 'number') items.push({ label: k.slice(0, 12), percentLeft: pct(p), resetsAt: p.resetAt || null, note: `${p.remaining}/${p.limit}` });
+  }
+  return items;
 }
 
 export default {

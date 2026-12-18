@@ -27,13 +27,21 @@ export function labelOf(v) {
 
 const pct = (left, limit) => Math.max(0, Math.min(100, Math.round((left / limit) * 100)));
 
-// a = the /api/account response. Returns usage items (percent LEFT per limit).
+// a = the /api/account response. Returns usage items (percent LEFT per limit): daily requests/tokens, the 5h token window,
+// usage_month[] (a monthly token cap per model family, e.g. paid-model allowances) and credits (credits.balance_usd, with
+// monthly_grant_usd as the total when there is one; otherwise a text balance).
 export function accountItems(a) {
   const { limits: l, usage_today: t, usage_window: w } = a ?? {};
   const items = [];
   if (l?.daily_requests > 0 && typeof t?.requests === 'number') items.push({ label: 'req', percentLeft: pct(l.daily_requests - t.requests, l.daily_requests), resetsAt: t.resets_at || null, note: `${t.requests}/${l.daily_requests}` });
   if (l?.daily_tokens > 0 && typeof t?.tokens === 'number') items.push({ label: 'tokens', percentLeft: pct(l.daily_tokens - t.tokens, l.daily_tokens), resetsAt: t.resets_at || null });
   if (w?.limit_tokens > 0 && typeof w.remaining_tokens === 'number') items.push({ label: '5h', percentLeft: pct(w.remaining_tokens, w.limit_tokens), resetsAt: w.resets_at || null });
+  for (const m of Array.isArray(a?.usage_month) ? a.usage_month : []) {
+    const name = String(m?.family ?? m?.model_name ?? '').split('/').pop().replace(/^claude-/, '').slice(0, 12);
+    if (name && m.limit_tokens > 0 && typeof m.remaining_tokens === 'number' && !items.some((i) => i.label === name)) items.push({ label: name, percentLeft: pct(m.remaining_tokens, m.limit_tokens), resetsAt: m.resets_at || null });
+  }
+  const c = a?.credits, bal = Number(c?.balance_usd);
+  if (bal > 0) items.push(c.monthly_grant_usd > 0 ? { label: 'credits', percentLeft: pct(bal, c.monthly_grant_usd), resetsAt: null, note: `$${bal.toFixed(2)}` } : { label: 'credits', text: `$${bal.toFixed(2)}` });
   if (!items.length) throw new Error('unexpected account response');
   return items;
 }

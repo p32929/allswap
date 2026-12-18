@@ -105,13 +105,30 @@ export function planLabel(o) {
 }
 
 // data = the usage response; o = claudeAiOauth (for the plan note). Items are percent LEFT.
+// Sources: five_hour/seven_day (+ _opus/_sonnet/_oauth_apps/_cowork) windows, the newer `limits[]` list (session,
+// weekly_all, weekly_scoped per model or surface), and extra_usage (monthly pay-as-you-go spend cap).
+// Unknown/null/odd fields are skipped; a label is never listed twice.
 export function usageItems(data, o) {
   const left = (u) => Math.max(0, Math.min(100, Math.round(100 - u)));
-  const win = (label, w) => (w && typeof w.utilization === 'number' ? { label, percentLeft: left(w.utilization), resetsAt: w.resets_at ?? null } : null);
-  const items = [win('5h', data.five_hour), win('week', data.seven_day)].filter(Boolean);
-  for (const l of Array.isArray(data.limits) ? data.limits : []) { // per-model weekly windows ("Fable")
-    const name = l?.scope?.model?.display_name;
-    if (name && typeof l.percent === 'number') items.push({ label: String(name).toLowerCase(), percentLeft: left(l.percent), resetsAt: l.resets_at ?? null });
+  const items = [];
+  const add = (label, used, resetsAt, note) => {
+    if (typeof used !== 'number' || !label || items.some((i) => i.label === label)) return;
+    items.push({ label, percentLeft: left(used), resetsAt: resetsAt ?? null, ...(note ? { note } : {}) });
+  };
+  const win = (label, w) => add(label, w?.utilization, w?.resets_at);
+  win('5h', data.five_hour); win('week', data.seven_day);
+  win('opus week', data.seven_day_opus); win('sonnet week', data.seven_day_sonnet);
+  win('apps week', data.seven_day_oauth_apps); win('cowork week', data.seven_day_cowork);
+  for (const l of Array.isArray(data.limits) ? data.limits : []) {
+    if (!l || typeof l !== 'object') continue;
+    const name = l.scope?.model?.display_name ?? l.scope?.surface?.display_name; // per-model ("Fable") or per-surface weekly window
+    const label = l.kind === 'session' ? '5h' : l.kind === 'weekly_all' ? 'week' : name ? String(name).toLowerCase().slice(0, 12).replace(/^(opus|sonnet)$/, '$1 week') : null;
+    add(label, l.percent, l.resets_at);
+  }
+  const x = data.extra_usage; // amounts are minor units (cents)
+  if (x?.is_enabled && x.monthly_limit > 0 && typeof x.used_credits === 'number') {
+    const unit = 10 ** (Number.isInteger(x.decimal_places) ? x.decimal_places : 2), cur = x.currency && x.currency !== 'USD' ? ` ${x.currency}` : '';
+    add('extra', typeof x.utilization === 'number' ? x.utilization : (x.used_credits / x.monthly_limit) * 100, x.resets_at, `${(x.used_credits / unit).toFixed(2)}/${(x.monthly_limit / unit).toFixed(2)}${cur}`);
   }
   const plan = planLabel(o);
   if (items[0] && plan) items[0].note = plan;

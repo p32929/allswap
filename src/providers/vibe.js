@@ -47,11 +47,19 @@ function readRaw() {
   return { raw, files: text === null ? {} : { mechanism: text } };
 }
 
-export const budgetItems = (u) => [['vibe', u.vibe_budget], ['api', u.api_budget]].flatMap(([kind, b]) => (b?.windows || []).map((w) => ({
-  label: w.name === 'month' ? kind : `${kind} ${w.name}`,
-  percentLeft: Math.max(0, Math.round(100 - w.usage_percentage)),
-  resetsAt: w.resets_at || null,
-})));
+// /v1/billing/budget: { vibe_budget, api_budget, ... } where each *_budget is either { windows: [{ name, usage_percentage,
+// resets_at }] } (plan windows, e.g. "month", or finer ones on other plans) or the flat form Vibe's own client models
+// ({ usage_percentage, initial_budget, reset_at, payg_enabled }). Any other *_budget key is picked up the same way.
+export const budgetItems = (u) => Object.entries(u && typeof u === 'object' ? u : {}).filter(([k, b]) => k.endsWith('_budget') && b && typeof b === 'object').flatMap(([k, b]) => {
+  const kind = k.slice(0, -'_budget'.length).replace(/_/g, ' ');
+  const wins = Array.isArray(b.windows) && b.windows.length ? b.windows : typeof b.usage_percentage === 'number' ? [{ name: 'month', usage_percentage: b.usage_percentage, resets_at: b.reset_at }] : [];
+  return wins.filter((w) => typeof w?.usage_percentage === 'number').map((w) => ({
+    label: (w.name === 'month' || !w.name ? kind : `${kind} ${w.name}`).slice(0, 12),
+    percentLeft: Math.max(0, Math.min(100, Math.round(100 - w.usage_percentage))),
+    resetsAt: w.resets_at || w.reset_at || null,
+    ...(b.payg_enabled || w.payg_enabled ? { note: 'pay-as-you-go' } : {}),
+  }));
+});
 
 export default {
   platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet

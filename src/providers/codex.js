@@ -12,23 +12,34 @@ import path from 'node:path';
 // live file if active) before anything else happens; the refresh is skipped while codex is running.
 const windowLabel = (sec) => (sec === 604800 ? 'week' : sec >= 2419200 && sec <= 2678400 ? 'month' : sec % 86400 === 0 ? `${sec / 86400}d` : `${Math.round(sec / 3600)}h`);
 
-// Every limit codex reports: the main windows, code review, and any extra (per-model) limits.
+// Every limit wham/usage reports: the main windows, code review, extra (per-model) limits, the workspace
+// spend cap (team/enterprise), and the credits balance (no total, so shown as text). Types: codex-rs
+// RateLimitStatusPayload (plan_type, rate_limit, code_review_rate_limit, additional_rate_limits, credits, spend_control).
 export function usageItems(u) {
   const items = [];
   const add = (rl, prefix) => {
     for (const w of [rl?.primary_window, rl?.secondary_window]) {
-      if (!w || typeof w.used_percent !== 'number') continue;
+      if (!w || typeof w.used_percent !== 'number' || !(w.limit_window_seconds > 0)) continue;
       items.push({
         label: (prefix ? `${prefix} ` : '') + windowLabel(w.limit_window_seconds),
         percentLeft: Math.max(0, Math.min(100, Math.round(100 - w.used_percent))),
-        resetsAt: w.reset_at ? new Date(w.reset_at * 1000).toISOString() : null,
+        resetsAt: w.reset_at ? new Date(w.reset_at * 1000).toISOString() : w.reset_after_seconds >= 0 ? new Date(Date.now() + w.reset_after_seconds * 1000).toISOString() : null,
       });
     }
   };
-  add(u.rate_limit);
-  add(u.code_review_rate_limit, 'review');
-  for (const x of Array.isArray(u.additional_rate_limits) ? u.additional_rate_limits : []) // shape varies; take any windows inside
-    add(x?.rate_limit ?? x, String(x?.limit_name ?? x?.metered_feature ?? x?.name ?? 'extra').toLowerCase().replace(/[_-]+/g, ' ').slice(0, 14));
+  add(u?.rate_limit);
+  add(u?.code_review_rate_limit, 'review');
+  for (const x of Array.isArray(u?.additional_rate_limits) ? u.additional_rate_limits : []) { // shape varies; take any windows inside
+    const name = String(x?.limit_name ?? x?.metered_feature ?? x?.name ?? 'extra').toLowerCase().replace(/[_-]+/g, ' ').replace(/\b(gpt|codex)\b/g, '').replace(/\s+/g, ' ').trim();
+    add(x?.rate_limit ?? x, name.slice(0, 9).trim() || 'extra');
+  }
+  const sl = u?.spend_control?.individual_limit; // team/enterprise: a per-member spend cap
+  if (sl && sl.limit > 0 && typeof sl.used === 'number') {
+    const pct = typeof sl.remaining_percent === 'number' ? sl.remaining_percent : ((sl.limit - sl.used) / sl.limit) * 100;
+    items.push({ label: 'spend', percentLeft: Math.max(0, Math.min(100, Math.round(pct))), resetsAt: null, note: `${sl.used}/${sl.limit}${sl.unit ? ` ${String(sl.unit).toLowerCase()}` : ''}` });
+  }
+  const c = u?.credits;
+  if (c && !c.unlimited && c.has_credits && c.balance != null && Number(c.balance) > 0) items.push({ label: 'credits', text: `${Number(c.balance).toLocaleString('en-US')} credits` });
   return items;
 }
 

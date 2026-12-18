@@ -24,15 +24,29 @@ function exportAll() {
 export const fingerprint = (key) => `key …${String(key).slice(-4)}`;
 
 // plan = the /v1/plan `data` object. Returns usage items (percent left of each limit that has one).
+// Free: free { limit, used, resets_at } (daily requests). Paid (the CLI's own schema): plan { name, period_end,
+// allowance { percent, resets_at } = the monthly allowance, window_5h { percent, resets_at }, week { percent, resets_at } },
+// where percent is USED. A plan { limit, used } (older shape) is still read.
 export function planItems(plan, creditsBalance) {
   const items = [];
+  const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
   const add = (label, b) => {
     if (b && typeof b.limit === 'number' && b.limit > 0 && typeof b.used === 'number') {
-      items.push({ label, percentLeft: Math.max(0, Math.min(100, Math.round(((b.limit - b.used) / b.limit) * 100))), resetsAt: b.resets_at || null, note: `${Math.max(0, b.limit - b.used)}/${b.limit}` });
+      items.push({ label, percentLeft: clamp(((b.limit - b.used) / b.limit) * 100), resetsAt: b.resets_at || null, note: `${Math.max(0, b.limit - b.used)}/${b.limit}` });
     }
   };
-  add('free', plan?.free); add('plan', plan?.plan); add('auto', plan?.auto);
-  if (items.length && creditsBalance > 0) items[0].note = `${items[0].note}, $${creditsBalance.toFixed(2)}`;
+  const meter = (label, m, resetsAt) => {
+    if (m && typeof m.percent === 'number') items.push({ label, percentLeft: clamp(100 - m.percent), resetsAt: m.resets_at || resetsAt || null });
+  };
+  add('free', plan?.free);
+  const p = plan?.plan;
+  if (p && typeof p === 'object') {
+    meter('5h', p.window_5h); meter('week', p.week); meter('month', p.allowance, p.period_end);
+    add('plan', p);
+    if (items.length && p.name) items[0].note = items[0].note ? `${p.name}, ${items[0].note}` : p.name;
+  }
+  add('auto', plan?.auto);
+  if (items.length && creditsBalance > 0) items[0].note = `${items[0].note ? `${items[0].note}, ` : ''}$${creditsBalance.toFixed(2)}`;
   return items;
 }
 

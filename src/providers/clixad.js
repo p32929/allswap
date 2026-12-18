@@ -24,6 +24,7 @@ export function labelOf(profile) {
 // wallet = the /v1/wallet response (shape documented above). Returns usage items.
 export function walletItems(w, now = Date.now()) {
   const f = w?.free_tier;
+  if ((!f || typeof f.credits_left !== 'number') && w?.balance > 0) return [{ label: 'credits', text: `${Number(w.balance).toLocaleString('en-US')} credits` }]; // paid-only wallet: a balance has no total
   if (!f || typeof f.credits_left !== 'number') throw new Error('unexpected wallet response');
   const total = (f.daily_credits || 0) + (f.extra_credits || 0);
   if (!(total > 0)) throw new Error('no free limit reported');

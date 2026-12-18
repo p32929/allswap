@@ -35,14 +35,27 @@ export function labelOf(authInfo, access) {
 }
 
 // u = the GetCurrentPeriodUsage response. Returns usage items (percent LEFT).
+// GetCurrentPeriodUsage. planUsage = the included allowance (Pro/Pro+/Ultra; absent on enterprise); spendLimitUsage =
+// on-demand spend in CENTS: individualLimit/individualUsed for a personal cap or a per-member team cap, and
+// pooledLimit/pooledRemaining for the team pool. int64 fields arrive as strings. Cursor's own CLI derives the
+// total from includedSpend/limit when totalPercentUsed is missing.
 export function periodItems(u) {
-  const p = u?.planUsage;
-  if (!p || typeof p.totalPercentUsed !== 'number') throw new Error('unexpected usage response');
-  const resetsAt = u.billingCycleEnd ? new Date(Number(u.billingCycleEnd)).toISOString() : null;
+  const p = u?.planUsage, sp = u?.spendLimitUsage, num = (v) => (v === undefined || v === null || v === '' ? NaN : Number(v));
+  const resetsAt = u?.billingCycleEnd ? new Date(Number(u.billingCycleEnd)).toISOString() : null;
   const left = (used) => Math.max(0, Math.min(100, Math.round(100 - used)));
-  const items = [{ label: 'total', percentLeft: left(p.totalPercentUsed), resetsAt }];
-  if (typeof p.autoPercentUsed === 'number') items.push({ label: 'auto', percentLeft: left(p.autoPercentUsed), resetsAt });
-  if (typeof p.apiPercentUsed === 'number') items.push({ label: 'api', percentLeft: left(p.apiPercentUsed), resetsAt });
+  const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
+  const items = [];
+  if (p) {
+    const total = typeof p.totalPercentUsed === 'number' ? p.totalPercentUsed : num(p.limit) > 0 && Number.isFinite(num(p.includedSpend)) ? (num(p.includedSpend) / num(p.limit)) * 100 : null;
+    if (total !== null) items.push({ label: 'total', percentLeft: left(total), resetsAt });
+    if (typeof p.autoPercentUsed === 'number') items.push({ label: 'auto', percentLeft: left(p.autoPercentUsed), resetsAt });
+    if (typeof p.apiPercentUsed === 'number') items.push({ label: 'api', percentLeft: left(p.apiPercentUsed), resetsAt });
+  }
+  const il = num(sp?.individualLimit), iu = num(sp?.individualUsed) || 0;
+  if (il > 0) items.push({ label: 'on-demand', percentLeft: left((iu / il) * 100), resetsAt, note: `${usd(iu)}/${usd(il)}` });
+  const pl = num(sp?.pooledLimit), pr = num(sp?.pooledRemaining);
+  if (pl > 0 && Number.isFinite(pr)) items.push({ label: 'team pool', percentLeft: left(((pl - pr) / pl) * 100), resetsAt, note: `${usd(pr)} left` });
+  if (!items.length) throw new Error('unexpected usage response');
   return items;
 }
 

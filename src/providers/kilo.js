@@ -78,6 +78,19 @@ export function balanceOf(body) {
   return walk(body);
 }
 
+// Kilo Pass (the paid subscription) = GET /api/trpc/kiloPass.getState?batch=1&input={"0":null} (what the kilo CLI reads),
+// -> [{ result: { data: { json: { subscription: { status, currentPeriodBaseCreditsUsd, currentPeriodUsageUsd,
+// currentPeriodBonusCreditsUsd, nextBillingAt } } } } }]. Returns an item for the pass, or null (no pass / unknown shape).
+export function passItem(body) {
+  const first = Array.isArray(body) ? body[0] : body;
+  const d = first?.result?.data, sub = (d?.json ?? d)?.subscription;
+  if (!sub || typeof sub !== 'object' || (typeof sub.status === 'string' && !['active', 'past_due', 'trialing'].includes(sub.status))) return null;
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const total = num(sub.currentPeriodBaseCreditsUsd) + num(sub.currentPeriodBonusCreditsUsd), used = num(sub.currentPeriodUsageUsd);
+  if (!(total > 0)) return null;
+  return { label: 'pass', percentLeft: Math.max(0, Math.min(100, Math.round(((total - used) / total) * 100))), resetsAt: typeof (sub.nextBillingAt ?? sub.nextRenewalAt) === 'string' ? (sub.nextBillingAt ?? sub.nextRenewalAt) : null, note: `${usd(used)}/${usd(total)}` };
+}
+
 export default {
   id: 'kilo',
   name: 'Kilo Code',
@@ -92,7 +105,8 @@ export default {
     const auth = JSON.parse(Buffer.from(cred.files[AUTH], 'base64').toString('utf8'));
     const token = secretOf(kiloEntry(auth));
     if (!token) throw new Error('n/a (no Kilo account in this login)');
-    const r = await fetch('https://api.kilo.ai/api/profile/balance', { signal, headers: { authorization: `Bearer ${token}`, 'user-agent': 'aswap' } });
+    const org = kiloEntry(auth)?.accountId; // an organization login: the balance is the organization's
+    const r = await fetch('https://api.kilo.ai/api/profile/balance', { signal, headers: { authorization: `Bearer ${token}`, 'user-agent': 'aswap', ...(org ? { 'x-kilocode-organizationid': String(org) } : {}) } });
     if (!r.ok) throw new Error(r.status === 401 ? 'login rejected' : `HTTP ${r.status} from balance`);
     const body = await r.json().catch(() => null);
     const n = balanceOf(body);
@@ -102,6 +116,10 @@ export default {
     const peaks = readPeaks();
     const { percent, peak } = percentLeft(n, body.isDepleted, peaks[id]);
     if (peak && peak !== peaks[id]) writeAtomic(peakFile(), JSON.stringify({ ...readPeaks(), [id]: peak }, null, 2) + '\n');
-    return [{ label: 'credits', percentLeft: percent, resetsAt: null, note: usd(n) }];
+    const items = [{ label: 'credits', percentLeft: percent, resetsAt: null, note: usd(n) }];
+    const q = new URLSearchParams({ batch: '1', input: JSON.stringify({ 0: null }) });
+    const pass = await fetch(`https://api.kilo.ai/api/trpc/kiloPass.getState?${q}`, { signal, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'aswap' } })
+      .then((x) => (x.ok ? x.json() : null)).then(passItem).catch(() => null); // optional: no pass / endpoint trouble just means no pass item
+    return pass ? [pass, ...items] : items;
   },
 };

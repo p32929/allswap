@@ -11,14 +11,19 @@ import path from 'node:path';
 
 const CREDS = path.join(process.env.OMI_HOME || path.join(os.homedir(), '.omi'), 'credentials.json');
 
-// me = the /api/cli/me response. Returns usage items (percent LEFT per window).
+// me = the /api/cli/me response. Returns usage items (percent LEFT per window). wallet.usage = { fiveHour, week } with
+// percentUsed + resetsAt (ms epoch); other { percentUsed } windows (e.g. month) are picked up by key. wallet.oldCredits is
+// the legacy credit-pack balance (no total: shown as text; used after the windows run out).
 export function meItems(me) {
   const u = me?.wallet?.usage;
   if (!u || typeof u !== 'object') throw new Error('unexpected response');
-  const win = (label, w) => (w && typeof w.percentUsed === 'number'
-    ? [{ label, percentLeft: Math.max(0, Math.min(100, Math.round(100 - w.percentUsed))), resetsAt: w.resetsAt ? new Date(w.resetsAt).toISOString() : null }]
-    : []);
-  const items = [...win('5h', u.fiveHour), ...win('week', u.week)];
+  const names = { fiveHour: '5h', week: 'week', month: 'month' };
+  const items = Object.entries(u).flatMap(([k, w]) => (w && typeof w.percentUsed === 'number'
+    ? [{ label: names[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase().slice(0, 12), percentLeft: Math.max(0, Math.min(100, Math.round(100 - w.percentUsed))), resetsAt: w.resetsAt ? new Date(w.resetsAt).toISOString() : null }]
+    : []));
+  const rank = (i) => { const r = ['5h', 'week', 'month'].indexOf(i.label); return r < 0 ? 9 : r; };
+  items.sort((a, b) => rank(a) - rank(b)); // known windows first, in this order
+  if (Number(me.wallet.oldCredits) > 0) items.push({ label: 'credits', text: `${Number(me.wallet.oldCredits).toLocaleString('en-US')} credits` });
   if (!items.length) throw new Error('no limits reported');
   return items;
 }

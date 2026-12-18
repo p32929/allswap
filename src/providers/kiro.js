@@ -102,17 +102,38 @@ function writeRows(rows) {
 const money = (n) => Math.round(n * 100) / 100;
 
 // u = the getUsageLimits response. Returns usage items (percent LEFT).
+// getUsageLimits: usageBreakdownList has one row per resource (CREDIT; AGENTIC_REQUEST on older Q plans). Each row has the
+// plan allowance plus freeTrialInfo and bonuses[] (promo / welcome credits, summed into one "bonus" item), and
+// overage (overageConfiguration.overageStatus ENABLED on paid plans: pay-per-credit beyond the allowance, up to overageCap).
 export function creditItems(u) {
-  const list = u?.usageBreakdownList;
-  const b = list?.find((x) => x.resourceType === 'CREDIT') ?? list?.[0];
-  const limit = b?.usageLimitWithPrecision ?? b?.usageLimit, used = b?.currentUsageWithPrecision ?? b?.currentUsage;
-  if (!(limit > 0) || typeof used !== 'number') throw new Error('unexpected usage response');
-  const pct = (u2, l) => Math.max(0, Math.min(100, Math.round(((l - u2) / l) * 100)));
-  const reset = u.nextDateReset ?? b.nextDateReset;
-  const items = [{ label: 'credits', percentLeft: pct(used, limit), resetsAt: reset ? new Date(reset * 1000).toISOString() : null, note: `${money(used)}/${limit}` }];
-  const t = b.freeTrialInfo;
-  const tl = t?.usageLimitWithPrecision ?? t?.usageLimit, tu = t?.currentUsageWithPrecision ?? t?.currentUsage;
-  if (t && t.freeTrialStatus !== 'EXPIRED' && tl > 0 && typeof tu === 'number') items.push({ label: 'bonus', percentLeft: pct(tu, tl), resetsAt: t.freeTrialExpiry ? new Date(t.freeTrialExpiry * 1000).toISOString() : null, note: `${money(tu)}/${tl}` });
+  const list = Array.isArray(u?.usageBreakdownList) ? u.usageBreakdownList : [];
+  const pct = (used, limit) => Math.max(0, Math.min(100, Math.round(((limit - used) / limit) * 100)));
+  const iso = (sec) => (sec ? new Date(sec * 1000).toISOString() : null);
+  const pair = (x) => [x?.usageLimitWithPrecision ?? x?.usageLimit, x?.currentUsageWithPrecision ?? x?.currentUsage];
+  const items = [];
+  const bonus = { limit: 0, used: 0, end: Infinity };
+  for (const b of list) {
+    const [limit, used] = pair(b);
+    const kind = b?.resourceType === 'CREDIT' ? 'credits' : b?.resourceType === 'AGENTIC_REQUEST' ? 'requests' : String(b?.resourceType ?? '').toLowerCase().replace(/_/g, ' ').slice(0, 12);
+    if (kind && limit > 0 && typeof used === 'number' && !items.some((i) => i.label === kind)) {
+      const reset = u.nextDateReset ?? b.nextDateReset;
+      items.push({ label: kind, percentLeft: pct(used, limit), resetsAt: iso(reset), note: `${money(used)}/${limit}` });
+    }
+    const extras = [...(b?.freeTrialInfo && b.freeTrialInfo.freeTrialStatus !== 'EXPIRED' ? [{ ...b.freeTrialInfo, expiresAt: b.freeTrialInfo.freeTrialExpiry }] : []),
+      ...(Array.isArray(b?.bonuses) ? b.bonuses.filter((x) => x && (!x.status || x.status === 'ACTIVE')) : [])];
+    for (const x of extras) {
+      const [l, c] = pair(x);
+      if (!(l > 0) || typeof c !== 'number') continue;
+      bonus.limit += l; bonus.used += c;
+      const exp = Number(x.expiresAt);
+      if (exp > 0) bonus.end = Math.min(bonus.end, exp);
+    }
+  }
+  if (!items.length) throw new Error('unexpected usage response');
+  if (bonus.limit > 0) items.push({ label: 'bonus', percentLeft: pct(bonus.used, bonus.limit), resetsAt: Number.isFinite(bonus.end) ? iso(bonus.end) : null, note: `${money(bonus.used)}/${bonus.limit}` });
+  const o = list.find((b) => b?.resourceType === 'CREDIT') ?? list[0];
+  const cap = o?.overageCapWithPrecision ?? o?.overageCap, over = o?.currentOveragesWithPrecision ?? o?.currentOverages ?? 0;
+  if (u.overageConfiguration?.overageStatus === 'ENABLED' && cap > 0) items.push({ label: 'overage', percentLeft: pct(over, cap), resetsAt: iso(u.nextDateReset ?? o.nextDateReset), note: `${money(over)}/${cap}` });
   return items;
 }
 
