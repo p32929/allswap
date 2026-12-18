@@ -1,6 +1,5 @@
 // Full-screen dashboard: every tool and account in one grouped list, usage as bars. No deps.
 import readline from 'node:readline';
-import { load } from './store.js';
 import * as use from './usage.js';
 import * as auto from './auto.js';
 import { notify } from './notify.js';
@@ -74,7 +73,9 @@ export async function dashboard(api) {
       let live = null;
       try { live = api.readLive(p); api.adopt?.(p, live); } catch {} // unsaved live login -> saved, so it shows
       const email = live?.email?.toLowerCase();
-      return { p, slots: Object.values(load(p.id).slots), isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+      let slots = [], note = null;
+      try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. cswap not installed
+      return { p, slots, note, isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel];
     rows = buildRows(groups);
@@ -125,7 +126,7 @@ export async function dashboard(api) {
         const run = r.g.pids.length ? yellow(`  ● running (${r.g.pids.length}) · k to close`) : '';
         line = ` ${cyan(bold(r.g.p.name))} ${dim(r.g.p.id)}${run}`;
       } else if (r.kind === 'add') {
-        line = `   ${on ? cyan('+ add account') : dim('+ add account')}`;
+        line = `   ${on ? cyan('+ add account') : dim('+ add account')}${r.g.note ? `  ${dim(r.g.note)}` : ''}`;
       } else {
         const live = r.g.isLive(r.s);
         const name = live ? bold(r.s.email) : r.s.email;

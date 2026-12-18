@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { ROOT, load, writeAtomic } from './store.js';
+import { ROOT, writeAtomic } from './store.js';
 import * as use from './usage.js';
 import { notify } from './notify.js';
 
@@ -105,7 +105,8 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
     try {
       let live = null;
       try { live = api.readLive(p); api.adopt?.(p, live); } catch {}
-      const slots = Object.values(load(p.id).slots);
+      let slots;
+      try { slots = api.slots(p); } catch { continue; } // e.g. cswap not installed
       const cur = live && slots.find((s) => s.email.toLowerCase() === live.email.toLowerCase());
       if (slots.length < 2 || !cur) continue;
       const cache = await use.fetchAll(p, slots, { ...api.usageCtx(p), cache: use.loadCache(p.id) });

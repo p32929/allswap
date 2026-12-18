@@ -1,5 +1,6 @@
 # aswap — supported CLIs
 
+- [x] Claude Code (`claude`, via cswap)
 - [x] Antigravity (`agy`)
 - [x] Codex (`codex`)
 - [x] GitHub Copilot (`copilot`)
