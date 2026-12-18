@@ -131,3 +131,18 @@ test('cursor: labels and period usage items', () => {
   assert.equal(items[0].resetsAt, new Date(1799920518093).toISOString());
   assert.throws(() => cursorItems({}), /unexpected/);
 });
+
+import ob1, { statusItems as ob1Items, labelOf as ob1Label } from '../src/providers/ob1.js';
+test('ob1: labels and billing status items (cap, and peak fallback)', () => {
+  const jwt = (e) => `h.${Buffer.from(JSON.stringify(e)).toString('base64url')}.s`;
+  assert.equal(ob1Label(JSON.stringify({ token: jwt({ email: 'a@example.invalid' }) })), 'a@example.invalid');
+  assert.equal(ob1Label(JSON.stringify({ token: 'opaque-token-ab12' })), 'ob1 …ab12');
+  assert.throws(() => ob1Label('{}'), /no token/);
+  assert.throws(() => ob1.email('not json'));
+  const real = ob1Items({ plan: 'pro', credits_remaining: 15, credits_per_month: 20, month: { cap: 20, used: 5 } }, undefined);
+  assert.deepEqual([real.items[0].percentLeft, real.items[0].note], [75, '$5.00/$20.00']);
+  const fb = ob1Items({ plan: 'payg', credits_remaining: 2.5 }, 10);
+  assert.deepEqual([fb.items[0].percentLeft, fb.peak], [25, 10]);
+  assert.equal(ob1Items({ plan: 'free', credits_remaining: 0 }, 0).items[0].percentLeft, 0);
+  assert.throws(() => ob1Items(null), /unexpected/);
+});

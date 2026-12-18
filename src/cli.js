@@ -16,11 +16,12 @@ import omi from './providers/omi.js';
 import neuron from './providers/neuron.js';
 import kiro from './providers/kiro.js';
 import cursor from './providers/cursor.js';
+import ob1 from './providers/ob1.js';
 import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
-const providers = { agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes, omi, neuron, kiro, cursor };
+const providers = { agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes, omi, neuron, kiro, cursor, ob1 };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
