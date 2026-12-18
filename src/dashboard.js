@@ -101,10 +101,19 @@ export async function dashboard(api) {
     lines.push(fit(left, W - visLen(right) - 1) + right + ' ');
     lines.push(dim('─'.repeat(W)));
     const bodyH = Math.max(3, H - 5);
+    const over = rows.length > bodyH; // too many rows: reserve a line above and below for "more" hints
+    const viewH = over ? Math.max(1, bodyH - 2) : bodyH;
     if (sel < top) top = sel;
-    if (sel >= top + bodyH) top = sel - bodyH + 1;
-    if (top > 0 && rows[top - 1]?.kind === 'group' && sel - (top - 1) < bodyH) top--; // keep the header of the selected group
-    rows.slice(top, top + bodyH).forEach((r, k) => {
+    if (sel >= top + viewH) top = sel - viewH + 1;
+    if (top > 0 && rows[top - 1]?.kind === 'group' && sel - (top - 1) < viewH) top--; // keep the header of the selected group
+    top = Math.max(0, Math.min(top, rows.length - viewH));
+    const hidden = (rs, arrow, where) => {
+      if (!rs.length) return '';
+      const tools = [...new Set(rs.map((r) => r.g.p.name))], n = rs.filter((r) => r.kind === 'account').length;
+      return fit(`   ${yellow(arrow)} ${dim(`more ${where}: ${tools.join(', ')}${n ? ` · ${n} account${n === 1 ? '' : 's'}` : ''}`)}`, W);
+    };
+    if (over) lines.push(hidden(rows.slice(0, top), '↑', 'above'));
+    rows.slice(top, top + viewH).forEach((r, k) => {
       const on = top + k === sel;
       let line;
       if (r.kind === 'group') {
@@ -120,6 +129,10 @@ export async function dashboard(api) {
       line = fit(line, W - 1) + ' ';
       lines.push(on ? ` ${cyan('❯')}${line.slice(2)}` : line); // rows start with 3 spaces; the pointer takes the 2nd
     });
+    if (over) {
+      while (lines.length < 3 + viewH) lines.push('');
+      lines.push(hidden(rows.slice(top + viewH), '↓', 'below'));
+    }
     while (lines.length < bodyH + 2) lines.push('');
     lines.push(dim('─'.repeat(W)));
     const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
