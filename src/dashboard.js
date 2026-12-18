@@ -58,7 +58,7 @@ function usageCell(g, s, pending) {
 }
 
 // ── the interactive part ──
-// api: { providers, readLive, usageCtx, runningPids, closeProcs, commands }
+// api: { providers, readLive, adopt, usageCtx, runningPids, closeProcs, commands }
 export async function dashboard(api) {
   const out = process.stdout;
   let groups = [], rows = [], sel = 0, top = 0, msg = null, ask = null, pending = 0, quitting = false;
@@ -69,7 +69,7 @@ export async function dashboard(api) {
     const caches = Object.fromEntries(groups.map((g) => [g.p.id, g.cache]));
     groups = Object.values(api.providers).map((p) => {
       let live = null;
-      try { live = api.readLive(p); } catch {}
+      try { live = api.readLive(p); api.adopt?.(p, live); } catch {} // unsaved live login -> saved, so it shows
       const email = live?.email?.toLowerCase();
       return { p, slots: Object.values(load(p.id).slots), isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });

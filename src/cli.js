@@ -133,6 +133,16 @@ function warnIfRunning(p) {
 const activeSlot = (data, email) => acc.findByEmail(data, email);
 
 // Save the live login into its slot (new slot if the email is new). Returns it, or null if logged out.
+// A logged-in account that aswap hasn't saved yet (e.g. logged in before aswap existed) is saved
+// automatically, so every account shows without having to "add" it first. Returns true if it saved one.
+function adopt(p, live = readLive(p)) {
+  if (!live || activeSlot(load(p.id), live.email)) return false;
+  const r = acc.upsert(load(p.id), live.email);
+  saveSlot(p, r.number, live);
+  save(p.id, { ...r.data, active: r.number });
+  return true;
+}
+
 function saveLive(p) {
   const live = readLive(p);
   if (!live) return null;
@@ -190,8 +200,9 @@ const commands = {
   },
 
   list(p) {
-    const data = load(p.id);
     const live = readLive(p);
+    adopt(p, live);
+    const data = load(p.id);
     const liveEmail = live && live.email;
     const slots = Object.values(data.slots);
     if (!slots.length) return console.log(`no ${p.id} accounts saved. Log in, then run: aswap ${p.id} add`);
@@ -214,6 +225,7 @@ const commands = {
   },
 
   async usage(p, arg) {
+    adopt(p);
     const data = load(p.id);
     const slots = Object.values(data.slots);
     if (!slots.length) return console.log(`no ${p.id} accounts saved`);
@@ -271,7 +283,7 @@ export async function main(argv) {
   const [cli, cmd, arg] = argv;
   if (!cli) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(USAGE);
-    return dashboard({ providers, readLive, usageCtx, runningPids, closeProcs, commands });
+    return dashboard({ providers, readLive, adopt, usageCtx, runningPids, closeProcs, commands });
   }
   const p = providers[cli];
   if (!p || !commands[cmd]) { console.error(USAGE); process.exitCode = 2; return; }
