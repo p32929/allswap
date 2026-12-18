@@ -3,8 +3,29 @@
   "version": "0.1.0",
   "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS, Linux, Windows)",
   "type": "module",
-  "bin": { "aswap": "bin/aswap.js" },
-  "scripts": { "test": "node --test \"test/*.test.js\"" },
-  "engines": { "node": ">=22.5" },
-  "license": "MIT"
+  "bin": {
+    "aswap": "bin/aswap.js"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "license": "MIT",
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "ai",
+    "cli",
+    "account-switcher",
+    "codex",
+    "claude",
+    "copilot",
+    "usage"
+  ]
 }
