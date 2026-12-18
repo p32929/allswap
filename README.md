@@ -14,7 +14,7 @@ Keep several accounts for Claude Code, Codex, Copilot, Kiro, Cursor and more. Se
 npm i -g allswap
 ```
 
-Then run `allswap`, or the short alias `aswap`.
+Then run `allswap`, or the short alias `aswap`. Check your version with `aswap --version`.
 
 Requires Node.js 22.5 or newer. Works on macOS, Linux and Windows.
 

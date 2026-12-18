@@ -313,6 +313,7 @@ const commands = {
 };
 
 export async function main(argv) {
+  if (argv[0] === '-v' || argv[0] === '--version') return console.log(upd.installed());
   const [cli, cmd, arg] = argv;
   const api = { providers, readLive, adopt, slots: slotsOf, usageCtx, runningPids, closeProcs, commands };
   if (!cli) {
