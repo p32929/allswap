@@ -18,7 +18,7 @@ export const fit = (s, w) => { // pad or cut to exactly w visible chars (cuts pl
 const tint = (pct) => (pct >= 50 ? green : pct >= 20 ? yellow : red);
 export function bar(pct, width = 10) {
   const full = Math.round((Math.max(0, Math.min(100, pct)) / 100) * width);
-  return tint(pct)('█'.repeat(full)) + dim('░'.repeat(width - full));
+  return green('█'.repeat(full)) + red('█'.repeat(width - full)); // green = left, red = used
 }
 
 // One flat row list: group headers (not selectable), accounts, and one "+ add account" per tool.
