@@ -14,9 +14,15 @@ export function get(service, account) {
 }
 
 export function set(service, account, value) {
-  const cmd = `add-generic-password -U -s ${q(service)} -a ${q(account)} -X ${Buffer.from(value).toString('hex')}\n`;
-  // ponytail: no argv fallback (would expose the secret in ps); values >~2KB are refused.
-  if (Buffer.byteLength(cmd) > STDIN_LIMIT) throw new Error('credential too large for security -i stdin');
+  // Hex (-X) avoids all escaping; if that is too long for the stdin line, fall back to the raw value
+  // (-w, quoted) which is half the size. Still stdin only, never argv. Raw needs printable ASCII.
+  let cmd = `add-generic-password -U -s ${q(service)} -a ${q(account)} -X ${Buffer.from(value).toString('hex')}\n`;
+  if (Buffer.byteLength(cmd) > STDIN_LIMIT) {
+    if (!/^[\x20-\x7e]*$/.test(value)) throw new Error('credential too large for security -i stdin and not plain ASCII');
+    cmd = `add-generic-password -U -s ${q(service)} -a ${q(account)} -w ${q(value)}\n`;
+    // ponytail: no argv fallback (would expose the secret in ps); values over ~4KB are refused.
+    if (Buffer.byteLength(cmd) > STDIN_LIMIT) throw new Error('credential too large for security -i stdin');
+  }
   const r = spawnSync(SECURITY, ['-i'], { input: cmd, encoding: 'utf8', timeout: 5000 });
   if (r.status !== 0) throw new Error(`keychain write failed (${service}/${account}): ${(r.stderr || '').trim()}`);
 }

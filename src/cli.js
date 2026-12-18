@@ -19,12 +19,12 @@ const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\n
 // first one present decides the email) plus optional files. cred = { email, secrets: {account: value}, files, raw }.
 // `secrets` keeps only items for the effective account; `raw` is everything actually present
 // (used to restore exactly).
-const items = (p) => p.keychain?.accounts ?? []; // providers may be file-only (no keychain)
+const items = (p) => p.keychain?.accounts ?? p.secretKeys ?? []; // secret names (providers with own read/write may have no `keychain`)
 const safeEmail = (p, v) => { try { return p.email(v); } catch { return null; } };
 
 function mkCred(p, raw, files) {
   if (p.identity) { // provider knows who is logged in (e.g. a username in its own config)
-    const email = p.identity(files);
+    const email = p.identity(files, raw);
     return email ? { email, secrets: raw, files, raw } : null;
   }
   // identity comes from the first keychain item present, else from the first file's contents

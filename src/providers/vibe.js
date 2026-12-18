@@ -1,38 +1,94 @@
-// Mistral Vibe. Logged-in state with an API key is ONE Keychain item: service "ai.mistral.vibe",
-// account "MISTRAL_API_KEY", value = the raw key (created via the `security` tool, so reading it needs
-// no prompt). Vibe has no email/workspace for a key, so the slot label is a non-secret fingerprint:
-// "key …<last 4>". Not covered: the browser/OIDC login (~/.vibe/subscriptions), a MISTRAL_API_KEY env
-// var, or ~/.vibe/.env, which all override the Keychain.
-// Usage: GET api.mistral.ai/v1/billing/budget (what Vibe itself reads for its footer; no tokens spent).
-// It reports two monthly USD budgets: "vibe_budget" (the Vibe Code allowance) and "api_budget" (plain
-// API use), each with windows [{name, usage_percentage, resets_at}].
-// Process: vibe is a python script, so a running session shows up as python, not "vibe"; the running
-// check only fires if the process title is "vibe". Vibe reads the key at startup and never rewrites it
-// (only `vibe --setup` does), so a running session keeps its old key until restarted.
-// One item per window of each budget: "vibe" / "api" (+ the window name unless it is the monthly one).
-export function budgetItems(u) {
-  return [['vibe', u.vibe_budget], ['api', u.api_budget]].flatMap(([kind, b]) => (b?.windows || []).map((w) => ({
-    label: w.name === 'month' ? kind : `${kind} ${w.name}`,
-    percentLeft: Math.max(0, Math.round(100 - w.usage_percentage)),
-    resetsAt: w.resets_at || null,
-  })));
+// Mistral Vibe (3.2.5). Two login types; ~/.vibe/auth_mechanism.json says which one Vibe uses:
+//   oidc    (browser sign-in, current default): Keychain "ai.mistral.vibe.oidc" / "cli-oidc:v1:tokens" =
+//           JSON { access_token, refresh_token, id_token, expires_at, tenant{organization_id,workspace_id}, ... }
+//           (~2.1KB, so it is written as a raw quoted value, see keychain.set). Label = id_token email.
+//   api_key (legacy): Keychain "ai.mistral.vibe" / "MISTRAL_API_KEY". Label = "key …<last 4>".
+// A login = the active type's Keychain item + the mechanism file. Vibe deletes the old key item when
+// it moves to oidc. Not covered: the "sealed" token variant, a MISTRAL_API_KEY env var / ~/.vibe/.env.
+// Usage: GET api.mistral.ai/v1/billing/budget (what Vibe's /usage reads). With a key: Bearer key. With
+// oidc: Bearer <id_token> + x-external-organization-id / x-external-workspace-id from the tokens' tenant.
+// The id_token lives ~15 min and only a running Vibe refreshes it (aswap does not refresh: refresh
+// tokens are single-use and Vibe has its own cross-process lock), so non-live accounts and an idle Vibe
+// show "sign-in token expired" and fall back to the cached numbers.
+// Process: a python script, so a running session is "python", not "vibe": the running check rarely fires.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as kc from '../keychain.js';
+import { writeAtomic } from '../store.js';
+
+const OIDC = { service: 'ai.mistral.vibe.oidc', account: 'cli-oidc:v1:tokens' };
+const KEY = { service: 'ai.mistral.vibe', account: 'MISTRAL_API_KEY' };
+const MECH = path.join(process.env.VIBE_HOME || path.join(os.homedir(), '.vibe'), 'auth_mechanism.json');
+const readMech = () => { try { return fs.readFileSync(MECH, 'utf8'); } catch { return null; } };
+const mechOf = (text) => { try { return JSON.parse(text).mechanism; } catch { return null; } };
+
+const jwtEmail = (jwt) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url')).email;
+export const keyLabel = (key) => {
+  if (key.trim().length < 8) throw new Error('unexpected Mistral API key');
+  return `key …${key.trim().slice(-4)}`;
+};
+// raw = { [secret name]: value }
+export function identity(_files, raw) {
+  if (raw[OIDC.account]) {
+    const t = JSON.parse(raw[OIDC.account]);
+    return jwtEmail(t.id_token) || `oidc …${String(t.subject).slice(-6)}`;
+  }
+  return raw[KEY.account] ? keyLabel(raw[KEY.account]) : null;
 }
+
+// One item per active type; Vibe's own mechanism file decides which one when both exist.
+function readRaw() {
+  const text = readMech();
+  const oidc = kc.get(OIDC.service, OIDC.account);
+  const key = kc.get(KEY.service, KEY.account);
+  const useOidc = mechOf(text) === 'oidc' ? oidc !== null : mechOf(text) === 'api_key' ? key === null && oidc !== null : oidc !== null;
+  const raw = useOidc ? { [OIDC.account]: oidc } : key !== null ? { [KEY.account]: key } : {};
+  return { raw, files: text === null ? {} : { mechanism: text } };
+}
+
+export const budgetItems = (u) => [['vibe', u.vibe_budget], ['api', u.api_budget]].flatMap(([kind, b]) => (b?.windows || []).map((w) => ({
+  label: w.name === 'month' ? kind : `${kind} ${w.name}`,
+  percentLeft: Math.max(0, Math.round(100 - w.usage_percentage)),
+  resetsAt: w.resets_at || null,
+})));
 
 export default {
   id: 'vibe',
   name: 'Mistral Vibe',
   loginCmd: ['vibe', '--setup'],
   processName: 'vibe',
-  keychain: { service: 'ai.mistral.vibe', accounts: ['MISTRAL_API_KEY'] },
+  secretKeys: [OIDC.account, KEY.account],
   files: [],
-  email(secret) {
-    const key = secret.trim();
-    if (key.length < 8) throw new Error('unexpected Mistral API key');
-    return `key …${key.slice(-4)}`;
+  identity,
+  read() {
+    const { raw, files } = readRaw();
+    const email = identity(files, raw);
+    return email ? { email, secrets: raw, files, raw } : null;
+  },
+  // Empty cred = forget: remove only the currently active login (item + mechanism file).
+  write(cred) {
+    if (!Object.keys(cred.secrets).length) {
+      for (const a of Object.keys(readRaw().raw)) { const it = a === OIDC.account ? OIDC : KEY; kc.del(it.service, it.account); }
+      fs.rmSync(MECH, { force: true });
+      return;
+    }
+    for (const [a, v] of Object.entries(cred.secrets)) { const it = a === OIDC.account ? OIDC : KEY; kc.set(it.service, it.account, v); }
+    // A slot saved before Vibe had a mechanism file is a key login: say so, or Vibe may default to oidc.
+    const type = cred.secrets[OIDC.account] ? 'oidc' : 'api_key';
+    const text = cred.files.mechanism ?? JSON.stringify({ version: 1, mechanism: type, source: 'explicit' }) + '\n';
+    writeAtomic(MECH, text);
   },
   async usage(cred, { signal }) {
-    const r = await fetch('https://api.mistral.ai/v1/billing/budget', { signal, headers: { authorization: `Bearer ${cred.secrets.MISTRAL_API_KEY.trim()}` } });
-    if (!r.ok) throw new Error(r.status === 401 ? 'API key rejected' : `HTTP ${r.status} from budget`);
+    let headers;
+    if (cred.secrets[OIDC.account]) {
+      const t = JSON.parse(cred.secrets[OIDC.account]);
+      if (t.id_token_expires_at * 1000 < Date.now() + 20000) throw new Error('sign-in token expired (open vibe once)');
+      headers = { authorization: `Bearer ${t.id_token}`, 'x-external-organization-id': t.tenant.organization_id };
+      if (t.tenant.workspace_id) headers['x-external-workspace-id'] = t.tenant.workspace_id;
+    } else headers = { authorization: `Bearer ${cred.secrets[KEY.account].trim()}` };
+    const r = await fetch('https://api.mistral.ai/v1/billing/budget', { signal, headers });
+    if (!r.ok) throw new Error(r.status === 401 ? 'login rejected' : `HTTP ${r.status} from budget`);
     const items = budgetItems(await r.json());
     if (!items.length) throw new Error('no budget reported');
     return items;

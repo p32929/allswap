@@ -56,10 +56,15 @@ test('dashboard bar and fit', () => {
   assert.match(fit('\x1b[32mabcdef\x1b[0m', 4), /^\x1b\[32mabc/); // cutting keeps colors
 });
 
-import vibe from '../src/providers/vibe.js';
-test('vibe slot label is a non-secret fingerprint', () => {
-  assert.equal(vibe.email('abcdefgh-1234-WXYZ\n'), 'key …WXYZ');
-  assert.throws(() => vibe.email('short'));
+import vibe, { keyLabel, identity as vibeIdentity } from '../src/providers/vibe.js';
+test('vibe labels: key fingerprint, oidc email', () => {
+  assert.equal(keyLabel('abcdefgh-1234-WXYZ\n'), 'key …WXYZ');
+  assert.throws(() => keyLabel('short'));
+  const jwt = `h.${Buffer.from(JSON.stringify({ email: 'me@x.com' })).toString('base64url')}.s`;
+  assert.equal(vibeIdentity({}, { 'cli-oidc:v1:tokens': JSON.stringify({ id_token: jwt }) }), 'me@x.com');
+  assert.equal(vibeIdentity({}, { MISTRAL_API_KEY: 'abcdefgh-WXYZ' }), 'key …WXYZ');
+  assert.equal(vibeIdentity({}, {}), null);
+  assert.ok(vibe.secretKeys.includes('MISTRAL_API_KEY'));
 });
 
 import { budgetItems } from '../src/providers/vibe.js';
