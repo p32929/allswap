@@ -12,7 +12,7 @@
 - [x] Freebuff (`freebuff`)
 - [x] SparrowCodes (`sparrowcodes`)
 - [x] Omi (`omi`)
-- [ ] Neuron (`neuron`)
+- [x] Neuron (`neuron`) (untested with a real login)
 - [ ] Kiro (`kiro-cli`)
 - [ ] Cursor (`cursor-agent`)
 - [ ] OB-1 (`ob1`)

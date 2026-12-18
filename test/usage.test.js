@@ -86,3 +86,19 @@ test('merge uses the provider-supplied timestamp', () => {
   assert.equal(merge(undefined, { items: [], at: 42 }, 1000).at, 42);
   assert.equal(merge(undefined, { items: [] }, 1000).at, 1000);
 });
+
+import neuron, { accountItems as neuronItems, decode as neuronDecode } from '../src/providers/neuron.js';
+test('neuron: label from plain or hex login JSON, account items', () => {
+  const json = JSON.stringify({ version: 1, token: 'fake-token-0001', email: 'a@example.invalid' }, null, 2);
+  assert.equal(neuron.identity({}, { 'zero-x': json }), 'a@example.invalid');
+  assert.equal(neuron.identity({}, { 'zero-x': Buffer.from(json).toString('hex') }), 'a@example.invalid');
+  assert.equal(neuronDecode(Buffer.from(json).toString('hex')), json);
+  assert.equal(neuron.identity({}, {}), null);
+  const items = neuronItems({
+    limits: { daily_requests: 100, daily_tokens: 5000000, window_tokens: 3000000 },
+    usage_today: { requests: 92, tokens: 1250000, resets_at: '2026-12-19T00:00:00.000Z' },
+    usage_window: { tokens: 0, limit_tokens: 3000000, remaining_tokens: 750000, resets_at: null },
+  });
+  assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['req', 8], ['tokens', 75], ['5h', 25]]);
+  assert.throws(() => neuronItems({}), /unexpected/);
+});
