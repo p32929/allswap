@@ -78,9 +78,9 @@ export async function dashboard(api) {
     sel = back >= 0 ? back : step(rows, -1, 1);
   }
 
-  function refreshUsage(only) {
+  function refreshUsage(only) { // only = a group; matched by tool id because reload() replaces the group objects
     for (const g of groups) {
-      if (!g.p.usage || !g.slots.length || (only && g !== only)) continue;
+      if (!g.p.usage || !g.slots.length || (only && g.p.id !== only.p.id)) continue;
       pending++;
       const f = use.fetchAll(g.p, g.slots, { ...api.usageCtx(g.p), cache: g.cache, signal: abort.signal, onResult: draw })
         .catch(() => {}).finally(() => { pending--; fetches.delete(f); draw(); });
