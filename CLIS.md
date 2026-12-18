@@ -13,6 +13,6 @@
 - [x] SparrowCodes (`sparrowcodes`)
 - [x] Omi (`omi`)
 - [x] Neuron (`neuron`) (untested with a real login)
-- [ ] Kiro (`kiro-cli`)
+- [x] Kiro (`kiro-cli`) (token refresh untested)
 - [ ] Cursor (`cursor-agent`)
 - [ ] OB-1 (`ob1`)

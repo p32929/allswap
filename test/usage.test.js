@@ -102,3 +102,19 @@ test('neuron: label from plain or hex login JSON, account items', () => {
   assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['req', 8], ['tokens', 75], ['5h', 25]]);
   assert.throws(() => neuronItems({}), /unexpected/);
 });
+
+import kiro, { creditItems as kiroItems, tokenRow as kiroToken, labelOf as kiroLabel } from '../src/providers/kiro.js';
+test('kiro: token row, labels, credit items', () => {
+  const social = JSON.stringify({ access_token: 'fake-a', refresh_token: 'fake-r', expires_at: '2026-12-18T17:35:19Z', provider: 'google' });
+  const rows = { 'kirocli:social:token': social };
+  assert.equal(kiroToken(rows)[0], 'kirocli:social:token');
+  assert.equal(kiroToken({}), null);
+  assert.equal(kiroLabel({ rows, email: 'a@example.invalid' }), 'a@example.invalid');
+  assert.match(kiroLabel({ rows, email: null }), /^kiro google …[0-9a-f]{4}$/);
+  assert.equal(kiro.identity({}), null);
+  const u = { nextDateReset: 1798761600, usageBreakdownList: [{ resourceType: 'CREDIT', currentUsageWithPrecision: 13.24, usageLimitWithPrecision: 50,
+    freeTrialInfo: { freeTrialStatus: 'ACTIVE', currentUsageWithPrecision: 100, usageLimitWithPrecision: 500, freeTrialExpiry: 1798000000 } }] };
+  assert.deepEqual(kiroItems(u).map((i) => [i.label, i.percentLeft, i.note]), [['credits', 74, '13.24/50'], ['bonus', 80, '100/500']]);
+  assert.equal(kiroItems(u)[0].resetsAt, '2027-01-01T00:00:00.000Z');
+  assert.throws(() => kiroItems({ usageBreakdownList: [] }), /unexpected/);
+});
