@@ -8,7 +8,6 @@
 // The label is the GitHub username. Process: `copilot` is a node loader that spawns a native
 // binary also named `copilot`, so pgrep -x copilot finds the native one.
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import * as kc from '../keychain.js';
@@ -17,6 +16,8 @@ import { writeAtomic } from '../store.js';
 const SERVICE = 'copilot-cli';
 const CONFIG = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot'), 'config.json');
 const acct = (u) => `${u.host}:${u.login}`;
+// Copilot writes the token under "<host>:<login>" and (newer versions) "<host>:<login>:github"; name lookup only.
+const hasToken = (u) => [acct(u), `${acct(u)}:github`].some((a) => kc.exists(SERVICE, a));
 
 function readCfg() {
   const text = fs.readFileSync(CONFIG, 'utf8');
@@ -24,12 +25,24 @@ function readCfg() {
   return { header: text.slice(0, i), cfg: JSON.parse(text.slice(i)) };
 }
 
-// Usage: Copilot keeps its token private (reading it prompts for Keychain access), so aswap can only
-// ask GitHub for a quota when the `gh` CLI is logged in as the same user (gh reads its own token, no prompt).
+// Usage: Copilot keeps its token private, so aswap never calls the API. Instead it reads the
+// user-info cache Copilot itself writes (~/Library/Caches/copilot/copilot-user-cache.json): one
+// copilot_internal/user response per user, stamped with retrievedAt. It is only as fresh as the last
+// time Copilot ran as that user, and only has the legacy quota_snapshots.
+const USER_CACHE = path.join(process.env.COPILOT_CACHE_HOME || path.join(os.homedir(), 'Library', 'Caches', 'copilot'), 'copilot-user-cache.json');
+
 export function usageItems(u) {
   return Object.entries(u.quota_snapshots || {})
     .filter(([, q]) => !q.unlimited && q.entitlement > 0)
     .map(([id, q]) => ({ label: id.replace('premium_interactions', 'premium'), percentLeft: Math.round(q.percent_remaining), resetsAt: u.quota_reset_date_utc || u.quota_reset_date || null }));
+}
+
+// text = file contents (it starts with // comment lines). Returns { items, at } for the login, or null.
+export function cachedUsage(text, login) {
+  const body = text.slice(text.indexOf('{'));
+  const entries = Object.values(JSON.parse(body).copilotUserCache || {});
+  const hit = entries.filter((e) => e.response?.login?.toLowerCase() === login.toLowerCase()).sort((a, b) => Date.parse(b.retrievedAt) - Date.parse(a.retrievedAt))[0];
+  return hit ? { items: usageItems(hit.response), at: Date.parse(hit.retrievedAt) } : null;
 }
 
 export default {
@@ -54,19 +67,18 @@ export default {
     if (!cred.files.user) delete cfg.lastLoggedInUser;
     else {
       const u = JSON.parse(cred.files.user);
-      if (!kc.exists(SERVICE, acct(u))) throw new Error(`no Copilot token for ${u.login} in the Keychain; run \`copilot login\` as that user`);
+      if (!hasToken(u)) throw new Error(`no Copilot token for ${u.login} in the Keychain; run \`copilot login\` as that user`);
       cfg.loggedInUsers = [...(cfg.loggedInUsers || []).filter((x) => acct(x) !== acct(u)), u];
       cfg.lastLoggedInUser = { host: u.host, login: u.login };
     }
     writeAtomic(CONFIG, header + JSON.stringify(cfg, null, 2) + '\n');
   },
-  async usage(cred, { signal }) {
-    const r = spawnSync('gh', ['auth', 'token', '--user', cred.email], { encoding: 'utf8', timeout: 5000 });
-    if (r.error || r.status !== 0 || !r.stdout.trim()) throw new Error('n/a (Copilot keeps its token private; gh is not logged in as this user)');
-    const res = await fetch('https://api.github.com/copilot_internal/user', { signal, headers: { authorization: `token ${r.stdout.trim()}`, 'user-agent': 'aswap' } });
-    if (!res.ok) throw new Error(`HTTP ${res.status} from github`);
-    const items = usageItems(await res.json());
-    if (!items.length) throw new Error('no metered quota on this plan');
-    return items;
+  async usage(cred) {
+    let text;
+    try { text = fs.readFileSync(USER_CACHE, 'utf8'); } catch { throw new Error('no Copilot cache yet (use copilot once)'); }
+    const hit = cachedUsage(text, cred.email);
+    if (!hit) throw new Error('use copilot once with this account');
+    if (!hit.items.length) throw new Error('no metered quota on this plan');
+    return hit;
   },
 };

@@ -67,3 +67,22 @@ test('codex refresh: rotated tokens are persisted before the usage call', async 
     await assert.rejects(codex.usage(cred, { running: () => true, critical: (p) => p, persist() {} }), /close codex/);
   } finally { globalThis.fetch = realFetch; }
 });
+
+import { cachedUsage } from '../src/providers/copilot.js';
+test('copilot cache: skips // header, matches login case-insensitively, uses retrievedAt', () => {
+  const snap = (pct) => ({ chat: { entitlement: 200, percent_remaining: pct }, completions: { unlimited: true }, premium_interactions: { entitlement: 0, percent_remaining: 0 } });
+  const file = '// Disposable cache\n// Managed automatically.\n' + JSON.stringify({ copilotUserCache: {
+    'v1:a': { retrievedAt: '2026-12-18T10:00:00.000Z', response: { login: 'Fake-User', quota_snapshots: snap(10), quota_reset_date_utc: '2027-01-01T00:00:00.000Z' } },
+    'v1:b': { retrievedAt: '2026-12-18T12:00:00.000Z', response: { login: 'fake-user', quota_snapshots: snap(55) } },
+    'v1:c': { retrievedAt: '2026-12-18T12:00:00.000Z', response: { login: 'other', quota_snapshots: snap(1) } },
+  } });
+  const hit = cachedUsage(file, 'FAKE-user');
+  assert.equal(hit.at, Date.parse('2026-12-18T12:00:00.000Z')); // newest entry wins
+  assert.deepEqual(hit.items, [{ label: 'chat', percentLeft: 55, resetsAt: null }]); // unlimited / zero-entitlement skipped
+  assert.equal(cachedUsage(file, 'nobody'), null);
+});
+
+test('merge uses the provider-supplied timestamp', () => {
+  assert.equal(merge(undefined, { items: [], at: 42 }, 1000).at, 42);
+  assert.equal(merge(undefined, { items: [] }, 1000).at, 1000);
+});

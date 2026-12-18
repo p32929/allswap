@@ -1,5 +1,6 @@
 // Usage/quota for every saved account. A provider may define
 //   usage(cred, { signal, persist, critical, running }) -> Promise<[{ label, percentLeft, resetsAt }]>
+//   (or { items, at } when the data has its own timestamp, ms since epoch)
 // (resetsAt = ISO string or null; throw Error(reason) when unknown; reason starting "n/a" = never available).
 // Results are cached in ~/.aswap/<cli>/usage.json: { "<slot>": { at, items, error? } }. No secrets in it.
 import fs from 'node:fs';
@@ -47,7 +48,7 @@ export function formatEntry(entry, pending, now = Date.now()) {
 
 // Merge one fetch outcome into the cache entry (a failure keeps the last good items).
 export function merge(prev, outcome, now = Date.now()) {
-  if (outcome.items) return { at: now, items: outcome.items };
+  if (outcome.items) return { at: outcome.at ?? now, items: outcome.items }; // a provider may say when its data is from
   return { ...(prev?.items ? prev : {}), at: prev?.at ?? now, error: outcome.error };
 }
 
@@ -63,8 +64,8 @@ export async function fetchAll(p, slots, { getCred, persist, running, onResult, 
       const sig = signal ? AbortSignal.any([t, signal]) : t;
       const ctx = { signal: sig, running, persist: (c) => persist(slot, c), critical: (pr) => { critical.add(pr); return pr; } };
       const work = p.usage(getCred(slot), ctx);
-      const items = await Promise.race([work, new Promise((_, rej) => t.addEventListener('abort', () => rej(new Error('timed out')))) ]);
-      outcome = { items };
+      const res = await Promise.race([work, new Promise((_, rej) => t.addEventListener('abort', () => rej(new Error('timed out')))) ]);
+      outcome = Array.isArray(res) ? { items: res } : res; // [items] or { items, at }
     } catch (e) { outcome = { error: String(e.message || e).split('\n')[0].slice(0, 80) }; }
     if (signal?.aborted && outcome.error) return; // user moved on: don't record a cancelled fetch as a failure
     cache[slot.number] = merge(cache[slot.number], outcome);
