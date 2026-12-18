@@ -142,8 +142,9 @@ export async function dashboard(api) {
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
-  const enter = () => { out.write(`${ESC}?1049h${ESC}?25l`); process.stdin.setRawMode(true); process.stdin.resume(); };
-  const leave = () => { process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?25h${ESC}?1049l`); };
+  // ?1007l: stop the terminal turning mouse-wheel scrolls into ↑/↓ keys (only the keys move the selection)
+  const enter = () => { out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l`); process.stdin.setRawMode(true); process.stdin.resume(); };
+  const leave = () => { process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?1007h${ESC}?25h${ESC}?1049l`); };
 
   // Run a command whose console output becomes the status line.
   async function quiet(fn) {
