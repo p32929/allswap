@@ -14,7 +14,9 @@
 import os from 'node:os';
 import path from 'node:path';
 
-const AUTH = path.join(os.homedir(), 'Library', 'Application Support', 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'Tencent-Cloud.coding-copilot.info');
+// macOS ~/Library/Application Support, Windows ~/AppData/Local, Linux ~/.local/share (as in CodeBuddy's own path table)
+const BASE = process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Local') : path.join(os.homedir(), '.local', 'share');
+const AUTH = path.join(BASE, 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'Tencent-Cloud.coding-copilot.info');
 const cn = (s) => Date.parse(`${s.replace(' ', 'T')}+08:00`); // package times are Beijing time (assumed UTC+8)
 
 // Sum the ACTIVE packages (Status 0) per group: the plan allowance ("plan") and bonus packs ("bonus").

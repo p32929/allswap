@@ -39,6 +39,7 @@ export function accountItems(a) {
 }
 
 export default {
+  platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'neuron',
   name: 'Neuron',
   loginCmd: ['neuron', 'login'],

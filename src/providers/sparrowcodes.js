@@ -16,7 +16,7 @@ const INTEGRATION = 'sparrowcodes';
 const API = process.env.SPARROWCODES_URL || 'https://api.sparrowcodes.com/v1';
 const hidden = new Set(); // credential ids ignored until the next login (see forget above)
 
-const run = (args, input) => spawnSync('sparrowcodes', args, { encoding: 'utf8', input, timeout: 10000 });
+const run = (args, input) => spawnSync('sparrowcodes', args, { encoding: 'utf8', input, timeout: 10000, shell: process.platform === 'win32' });
 function exportAll() {
   const r = run(['auth', 'export']);
   try { return JSON.parse(r.stdout).filter((c) => c.integrationID === INTEGRATION && c.value?.key); } catch { return []; }

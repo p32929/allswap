@@ -49,6 +49,7 @@ export function periodItems(u) {
 const readCfg = () => { const text = fs.readFileSync(CONFIG, 'utf8'); return { text, cfg: JSON.parse(text) }; };
 
 export default {
+  platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'cursor',
   name: 'Cursor',
   loginCmd: ['cursor-agent', 'login'],

@@ -39,6 +39,7 @@ export function sessionItems(s) {
 }
 
 export default {
+  platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'freebuff',
   name: 'Freebuff',
   loginCmd: ['freebuff', 'login'],

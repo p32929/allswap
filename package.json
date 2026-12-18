@@ -1,10 +1,10 @@
 {
   "name": "aswap",
   "version": "0.1.0",
-  "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS)",
+  "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS, Linux, Windows)",
   "type": "module",
   "bin": { "aswap": "bin/aswap.js" },
-  "scripts": { "test": "node --test test/" },
+  "scripts": { "test": "node --test \"test/*.test.js\"" },
   "engines": { "node": ">=22.5" },
   "license": "MIT"
 }

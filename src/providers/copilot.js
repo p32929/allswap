@@ -17,7 +17,8 @@ const SERVICE = 'copilot-cli';
 const CONFIG = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), '.copilot'), 'config.json');
 const acct = (u) => `${u.host}:${u.login}`;
 // Copilot writes the token under "<host>:<login>" and (newer versions) "<host>:<login>:github"; name lookup only.
-const hasToken = (u) => [acct(u), `${acct(u)}:github`].some((a) => kc.exists(SERVICE, a));
+// Only macOS can ask the Keychain; elsewhere every listed user counts as logged in.
+const hasToken = (u) => process.platform !== 'darwin' || [acct(u), `${acct(u)}:github`].some((a) => kc.exists(SERVICE, a));
 
 function readCfg() {
   const text = fs.readFileSync(CONFIG, 'utf8');
@@ -29,7 +30,7 @@ function readCfg() {
 // user-info cache Copilot itself writes (~/Library/Caches/copilot/copilot-user-cache.json): one
 // copilot_internal/user response per user, stamped with retrievedAt. It is only as fresh as the last
 // time Copilot ran as that user, and only has the legacy quota_snapshots.
-const USER_CACHE = path.join(process.env.COPILOT_CACHE_HOME || path.join(os.homedir(), 'Library', 'Caches', 'copilot'), 'copilot-user-cache.json');
+const USER_CACHE = path.join(process.env.COPILOT_CACHE_HOME || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Caches', 'copilot') : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'copilot') : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'copilot')), 'copilot-user-cache.json');
 
 export function usageItems(u) {
   return Object.entries(u.quota_snapshots || {})

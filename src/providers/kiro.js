@@ -27,9 +27,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { cliDir, writeAtomic } from '../store.js';
+import { cliDir, dataHome, writeAtomic } from '../store.js';
 
-const DB = process.env.ASWAP_KIRO_DB || path.join(os.homedir(), 'Library', 'Application Support', 'kiro-cli', 'data.sqlite3');
+const DB = process.env.ASWAP_KIRO_DB || path.join(dataHome(), 'kiro-cli', 'data.sqlite3'); // Rust dirs::data_local_dir: Application Support / XDG_DATA_HOME / %LOCALAPPDATA%
 const PROFILE_KEY = 'state:api.codewhisperer.profile';
 const TOKEN_KEYS = ['kirocli:social:token', 'kirocli:odic:token'];
 

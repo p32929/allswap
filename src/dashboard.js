@@ -234,7 +234,7 @@ export async function dashboard(api) {
           ask = { text: `Remove ${r.s.email} from ${r.g.p.name}? (your live login is not touched)`, yes: async () => { await quiet(() => api.commands.remove(r.g.p, String(r.s.number))); reload(); } };
         } else if (key.name === 'k') {
           if (!r.g.pids.length) msg = { ok: true, text: `${r.g.p.processName} is not running` };
-          else ask = { text: `Close ${r.g.pids.length} running ${r.g.p.processName} process${r.g.pids.length > 1 ? 'es' : ''}?`, yes: async () => {
+          else ask = { text: `Close ${r.g.pids.length} running ${r.g.p.processName} process${r.g.pids.length > 1 ? 'es' : ''}?${process.platform === 'win32' ? ' (Windows ends them immediately)' : ''}`, yes: async () => {
             const { term, kill } = await api.closeProcs(r.g.pids);
             msg = { ok: true, text: `Closed ${r.g.p.processName}: ${term.length} stopped${kill.length ? `, ${kill.length} force-killed` : ''}` };
             reload();

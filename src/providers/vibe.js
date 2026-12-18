@@ -54,6 +54,7 @@ export const budgetItems = (u) => [['vibe', u.vibe_budget], ['api', u.api_budget
 })));
 
 export default {
+  platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'vibe',
   name: 'Mistral Vibe',
   loginCmd: ['vibe', '--setup'],

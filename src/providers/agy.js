@@ -66,6 +66,7 @@ export function quotaItems(summary) {
 }
 
 export default {
+  platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'agy',
   name: 'Antigravity',
   loginCmd: ['agy', 'login'],

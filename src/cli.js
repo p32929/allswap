@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as kc from './keychain.js';
+import * as secrets from './secrets.js';
+import * as procs from './procs.js';
 import * as acc from './accounts.js';
 import { load, save, slotDir, writeAtomic } from './store.js';
 import claude from './providers/claude.js';
@@ -24,7 +26,9 @@ import * as use from './usage.js';
 import { runAuto } from './auto.js';
 
 const providers = { claude, agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes, omi, neuron, kiro, cursor, ob1 };
-const BACKUP = 'aswap';
+// A provider with `platforms` (e.g. ['darwin']) only works there; without it, everywhere.
+const supported = (p) => !p.platforms || p.platforms.includes(process.platform);
+const UNSUPPORTED = 'not supported on this OS yet';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n       aswap auto [--dry-run]   switch accounts before limits are hit (--dry-run: one pass, only prints)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
 // A login = a set of keychain items (provider.keychain.accounts, in precedence order; the
@@ -50,6 +54,7 @@ function mkCred(p, raw, files) {
 }
 
 function readLive(p) {
+  if (!supported(p)) return null;
   if (p.external) { try { const a = p.external.list().find((x) => x.active); return a ? { email: a.email } : null; } catch { return null; } }
   if (p.read) return p.read(); // provider-specific read (login state lives inside a shared config file)
   const raw = {};
@@ -80,8 +85,8 @@ function forget(p) {
 // Slot backup: one Keychain item per login item ("<cli>:<n>:<account>"), files under slots/<n>/.
 function saveSlot(p, n, cred) {
   for (const a of items(p)) {
-    if (a in cred.secrets) kc.set(BACKUP, `${p.id}:${n}:${a}`, cred.secrets[a]);
-    else kc.del(BACKUP, `${p.id}:${n}:${a}`);
+    if (a in cred.secrets) secrets.set(p.id, n, a, cred.secrets[a]);
+    else secrets.del(p.id, n, a);
   }
   const fj = path.join(slotDir(p.id, n), 'files.json');
   if (Object.keys(cred.files).length) writeAtomic(fj, JSON.stringify(cred.files));
@@ -90,7 +95,7 @@ function saveSlot(p, n, cred) {
 
 function loadSlot(p, n) {
   const raw = {};
-  for (const a of items(p)) { const v = kc.get(BACKUP, `${p.id}:${n}:${a}`); if (v !== null) raw[a] = v; }
+  for (const a of items(p)) { const v = secrets.get(p.id, n, a); if (v !== null) raw[a] = v; }
   let files = {};
   try { files = JSON.parse(fs.readFileSync(path.join(slotDir(p.id, n), 'files.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const cred = mkCred(p, raw, files);
@@ -109,12 +114,7 @@ function liveOrThrow(p) {
 // Running processes of a tool: exact process name (pgrep -x) by default; providers whose tool runs
 // under an interpreter (node/python scripts) set `processMatch`, a regex on the full command line
 // (pgrep -f). Never ourselves or our parent.
-const runningPids = (p) => {
-  const r = p.processMatch
-    ? spawnSync('pgrep', ['-f', p.processMatch], { encoding: 'utf8' })
-    : spawnSync('pgrep', ['-x', p.processName], { encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.split('\n').filter(Boolean).map(Number).filter((n) => n !== process.pid && n !== process.ppid) : [];
-};
+const runningPids = (p) => (supported(p) ? procs.runningPids(p) : []);
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -159,7 +159,7 @@ function saveLive(p) {
 // Usage for all saved accounts of a tool. The live account's own (freshest) credential is used for
 // its slot; refreshed tokens are saved to the slot and, if that slot is live, to the live login.
 // Saved accounts of a tool: [{ number, email }]. External tools (cswap) own their slots; may throw (e.g. not installed).
-const slotsOf = (p) => (p.external ? p.external.list().map(({ number, email }) => ({ number, email })) : Object.values(load(p.id).slots));
+const slotsOf = (p) => (!supported(p) ? (() => { throw new Error(UNSUPPORTED); })() : p.external ? p.external.list().map(({ number, email }) => ({ number, email })) : Object.values(load(p.id).slots));
 
 function usageCtx(p) {
   if (p.external) { // one list call serves every account
@@ -210,7 +210,7 @@ const commands = {
     process.on('SIGINT', ignore);
     try {
       console.log(`Running: ${p.loginCmd.join(' ')} ${p.loginNote ?? '(sign in to the new account in your browser)'}`);
-      const r = spawnSync(p.loginCmd[0], p.loginCmd.slice(1), { stdio: 'inherit' });
+      const r = spawnSync(p.loginCmd[0], p.loginCmd.slice(1), { stdio: 'inherit', shell: process.platform === 'win32' });
       console.log('\nLogin finished. Saving the new account…');
       fresh = readLive(p);
       if (r.error) failure = r.error.message;
@@ -304,7 +304,7 @@ const commands = {
     if (p.external) return ext.remove(p, arg);
     const data = load(p.id);
     const s = acc.resolve(data, arg);
-    for (const a of items(p)) kc.del(BACKUP, `${p.id}:${s.number}:${a}`);
+    for (const a of items(p)) secrets.del(p.id, s.number, a);
     fs.rmSync(slotDir(p.id, s.number), { recursive: true, force: true });
     save(p.id, acc.remove(data, s.number));
     console.log(`Removed slot ${s.number}: ${s.email} (live login untouched)`);
@@ -312,7 +312,6 @@ const commands = {
 };
 
 export async function main(argv) {
-  if (process.platform !== 'darwin') throw new Error(`only macOS is supported for now (platform: ${process.platform})`);
   const [cli, cmd, arg] = argv;
   const api = { providers, readLive, adopt, slots: slotsOf, usageCtx, runningPids, closeProcs, commands };
   if (!cli) {
@@ -322,6 +321,7 @@ export async function main(argv) {
   if (cli === 'auto') return runAuto(api, { dryRun: argv.includes('--dry-run') });
   const p = providers[cli];
   if (!p || !commands[cmd]) { console.error(USAGE); process.exitCode = 2; return; }
+  if (!supported(p)) throw new Error(`${p.name}: ${UNSUPPORTED} (${process.platform})`);
   if ((cmd === 'switch' || cmd === 'remove') && !arg) throw new Error(`${cmd} needs a slot number or email`);
   await commands[cmd](p, arg);
 }
