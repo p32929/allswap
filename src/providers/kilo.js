@@ -85,6 +85,6 @@ export default {
     const n = balanceOf(body);
     if (n === null) throw new Error('unexpected balance response');
     resolveIdentity(cred, signal).catch(() => {}); // keep the label cache warm
-    return [{ label: 'balance', text: usd(n) + (body.isDepleted ? ' (depleted)' : '') }];
+    return [{ label: 'balance', text: usd(n) + (body.isDepleted ? ' (depleted)' : ''), ok: !body.isDepleted && n > 0 }];
   },
 };
