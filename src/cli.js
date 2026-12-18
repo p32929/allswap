@@ -174,6 +174,7 @@ const commands = {
       restore();
       throw new Error(`${failure}; previous login restored`);
     }
+    if (p.resolveIdentity) { try { await p.resolveIdentity(fresh); } catch {} fresh = readLive(p) ?? fresh; } // e.g. look up the account email
     const email = fresh.email;
     const r = acc.upsert(load(p.id), email);
     saveSlot(p, r.number, fresh);

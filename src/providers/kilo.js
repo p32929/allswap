@@ -5,12 +5,18 @@
 // everything about a Kilo account entry is written defensively.
 // Label: the email in the Kilo token's JWT payload when there is one; otherwise the provider names plus a
 // short fingerprint, e.g. "anthropic, openai key …ab12".
-// Usage: GET https://api.kilo.ai/api/profile/balance (Bearer Kilo token), a USD balance with no known
-// total, so it is shown as text ("credits: $4.20"). The response shape is unverified, hence the
-// defensive parse. A login without a Kilo entry has no balance: "n/a".
+// Identity: the Kilo token is a JWT with kiloUserId but no email, so the email comes from GET
+// /api/profile ({ user: { id, email, name } }). Labels must be synchronous, so the email is cached per
+// kiloUserId in ~/.aswap/kilo/identity.json; resolveIdentity() fills it (called by the add flow and by
+// usage); without a cache entry the label is "kilo <id prefix>".
+// Usage: GET /api/profile/balance (Bearer Kilo token) -> { balance: -0.005962, isDepleted: true }, the
+// balance in US DOLLARS (the CLI uses `.balance` as-is). There is no allowance/limit in the response,
+// so it is shown as text, e.g. "-$0.006 (depleted)".
 // Process: `kilo` is a node wrapper around a native binary; processMatch matches either command line.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cliDir, writeAtomic } from '../store.js';
 
 const AUTH = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'kilo', 'auth.json');
 
@@ -19,15 +25,34 @@ const jwtEmail = (t) => { try { return JSON.parse(Buffer.from(String(t).split('.
 // The Kilo account entry: provider id "kilo" / "kilocode" (or anything starting with "kilo").
 export const kiloEntry = (auth) => { const k = Object.keys(auth).find((n) => /^kilo/i.test(n)); return k ? auth[k] : null; };
 
+const idFile = () => path.join(cliDir('kilo'), 'identity.json');
+const readIds = () => { try { return JSON.parse(fs.readFileSync(idFile(), 'utf8')); } catch { return {}; } };
+const jwtClaims = (t) => { try { return JSON.parse(Buffer.from(String(t).split('.')[1], 'base64url')); } catch { return {}; } };
+const kiloToken = (auth) => secretOf(kiloEntry(auth));
+
 export function label(text) {
   const auth = JSON.parse(text);
   const names = Object.keys(auth).filter((n) => secretOf(auth[n])).sort();
   if (!names.length) throw new Error('no credentials in kilo auth.json');
-  const kilo = kiloEntry(auth);
-  const email = kilo && [kilo.access, kilo.key, kilo.token].map(jwtEmail).find(Boolean);
-  if (email) return email;
+  const claims = jwtClaims(kiloToken(auth));
+  if (claims.email) return claims.email;
+  if (claims.kiloUserId) return readIds()[claims.kiloUserId] || `kilo ${String(claims.kiloUserId).slice(0, 8)}`;
   return `${names.join(', ')} key …${String(secretOf(auth[names[0]])).slice(-4)}`;
 }
+
+// Look up (and cache) the account email for a login that has a Kilo token. Returns the email or null.
+export async function resolveIdentity(cred, signal) {
+  const auth = JSON.parse(Buffer.from(cred.files[AUTH], 'base64').toString('utf8'));
+  const token = kiloToken(auth), id = jwtClaims(token).kiloUserId;
+  if (!token || !id) return null;
+  const r = await fetch('https://api.kilo.ai/api/profile', { signal, headers: { authorization: `Bearer ${token}`, 'user-agent': 'aswap' } });
+  if (!r.ok) return null;
+  const email = (await r.json().catch(() => null))?.user?.email;
+  if (email && readIds()[id] !== email) writeAtomic(idFile(), JSON.stringify({ ...readIds(), [id]: email }, null, 2) + '\n');
+  return email || null;
+}
+
+export const usd = (n) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(Math.abs(n) >= 1 ? 2 : 3)}`;
 
 // Find the first number under a balance-like key, however the response nests it.
 export function balanceOf(body) {
@@ -49,14 +74,17 @@ export default {
   processMatch: '/\\.?kilo( |$)',
   files: [AUTH],
   email: label,
+  resolveIdentity,
   async usage(cred, { signal }) {
     const auth = JSON.parse(Buffer.from(cred.files[AUTH], 'base64').toString('utf8'));
     const token = secretOf(kiloEntry(auth));
     if (!token) throw new Error('n/a (no Kilo account in this login)');
     const r = await fetch('https://api.kilo.ai/api/profile/balance', { signal, headers: { authorization: `Bearer ${token}`, 'user-agent': 'aswap' } });
     if (!r.ok) throw new Error(r.status === 401 ? 'login rejected' : `HTTP ${r.status} from balance`);
-    const n = balanceOf(await r.json().catch(() => null));
+    const body = await r.json().catch(() => null);
+    const n = balanceOf(body);
     if (n === null) throw new Error('unexpected balance response');
-    return [{ label: 'credits', text: `$${n.toFixed(2)}` }];
+    resolveIdentity(cred, signal).catch(() => {}); // keep the label cache warm
+    return [{ label: 'balance', text: usd(n) + (body.isDepleted ? ' (depleted)' : '') }];
   },
 };
