@@ -6,7 +6,7 @@
 - [ ] opencode (`opencode`) — skipped for now: not logged in (logins live in opencode.db; revisit if needed)
 - [x] Mistral Vibe (`vibe-acp`)
 - [x] CodeBuddy (`codebuddy`)
-- [ ] Kilo Code (`kilo`)
+- [x] Kilo Code (`kilo`) (untested with a real login)
 - [ ] HeartCode (`heartcode`)
 - [ ] Clixad (`clixad-pow`)
 - [ ] Freebuff (`freebuff`)

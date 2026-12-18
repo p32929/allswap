@@ -8,11 +8,12 @@ import agy from './providers/agy.js';
 import codex from './providers/codex.js';
 import copilot from './providers/copilot.js';
 import codebuddy from './providers/codebuddy.js';
+import kilo from './providers/kilo.js';
 import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
-const providers = { agy, codex, copilot, vibe, codebuddy };
+const providers = { agy, codex, copilot, vibe, codebuddy, kilo };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
@@ -44,7 +45,7 @@ function readLive(p) {
   for (const a of items(p)) { const v = kc.get(p.keychain.service, a); if (v !== null) raw[a] = v; }
   const files = {};
   for (const f of p.files) if (fs.existsSync(f)) files[f] = fs.readFileSync(f).toString('base64');
-  return mkCred(p, raw, files);
+  try { return mkCred(p, raw, files); } catch { return null; } // an unreadable/empty login file counts as logged out
 }
 
 // Makes the live state exactly cred: keychain items and files not in it are deleted.

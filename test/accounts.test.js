@@ -89,3 +89,25 @@ test('codebuddy: label from the access token email (file copy is masked); credit
   assert.equal(items[0].resetsAt, '2026-12-31T15:59:59.000Z'); // Beijing time -> UTC
   assert.deepEqual(creditItems({ Accounts: [pkg(1, 30, 0, 3, 'x')] }), []);
 });
+
+import kilo, { balanceOf } from '../src/providers/kilo.js';
+test('kilo: labels for plausible auth.json shapes, defensive balance parse', () => {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jwt = `h.${b64({ email: 'me@x.com' })}.s`;
+  assert.equal(kilo.email(JSON.stringify({ kilo: { type: 'oauth', access: jwt, refresh: 'r', expires: 1 } })), 'me@x.com');
+  assert.equal(kilo.email(JSON.stringify({ kilocode: { type: 'api', key: jwt } })), 'me@x.com');
+  assert.equal(kilo.email(JSON.stringify({ openai: { type: 'api', key: 'sk-zzzz1234' }, anthropic: { type: 'oauth', access: 'a-abcd9999', refresh: 'r' } })), 'anthropic, openai key …9999');
+  assert.equal(kilo.email(JSON.stringify({ kilo: { type: 'api', key: 'not-a-jwt-WXYZ' } })), 'kilo key …WXYZ');
+  assert.throws(() => kilo.email('{}'));
+  assert.equal(balanceOf({ balance: 4.2 }), 4.2);
+  assert.equal(balanceOf({ data: { balance: 7 } }), 7);
+  assert.equal(balanceOf({ credits: { remaining: 1.5 } }), 1.5);
+  assert.equal(balanceOf({ nope: 1 }), null);
+  assert.equal(balanceOf(null), null);
+});
+
+import { formatItems } from '../src/usage.js';
+test('items with text instead of a percent', () => {
+  assert.equal(formatItems([{ label: 'credits', text: '$4.20' }]), 'credits: $4.20');
+  assert.equal(formatItems([{ label: 'week', percentLeft: 40, resetsAt: null }, { label: 'credits', text: '$1.00' }]), 'week: 40% left · credits: $1.00');
+});

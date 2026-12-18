@@ -1,5 +1,6 @@
 // Usage/quota for every saved account. A provider may define
 //   usage(cred, { signal, persist, critical, running }) -> Promise<[{ label, percentLeft, resetsAt }]>
+//   (an item may have `text` instead of percentLeft)
 //   (or { items, at } when the data has its own timestamp, ms since epoch)
 // (resetsAt = ISO string or null; throw Error(reason) when unknown; reason starting "n/a" = never available).
 // Results are cached in ~/.aswap/<cli>/usage.json: { "<slot>": { at, items, error? } }. No secrets in it.
@@ -24,11 +25,14 @@ export function resetIn(iso, now = Date.now()) {
 }
 
 // "5h: 72% left · week: 40% left (resets 3d)" - the reset shown is the most limiting item's.
+// An item may carry `text` ("$4.20") instead of percentLeft (e.g. a balance with no known total).
+export const hasPercent = (i) => typeof i.percentLeft === 'number';
 export function formatItems(items, now = Date.now()) {
   if (!items.length) return 'no limits reported';
-  const worst = items.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
-  const reset = worst.resetsAt && resetIn(worst.resetsAt, now);
-  return items.map((i) => `${i.label}: ${i.percentLeft}% left`).join(' · ') + (reset ? ` (resets ${reset})` : '');
+  const pct = items.filter(hasPercent);
+  const worst = pct.length ? pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a)) : null;
+  const reset = worst?.resetsAt && resetIn(worst.resetsAt, now);
+  return items.map((i) => (hasPercent(i) ? `${i.label}: ${i.percentLeft}% left` : `${i.label}: ${i.text}`)).join(' · ') + (reset ? ` (resets ${reset})` : '');
 }
 
 export const ageText = (at, now = Date.now()) => {
