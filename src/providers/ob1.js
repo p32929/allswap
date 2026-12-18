@@ -51,7 +51,7 @@ export default {
   name: 'OB-1',
   loginCmd: ['ob1', 'login'],
   processName: 'ob1',
-  processMatch: '/ob1( |$)|@overbrilliant/ob1/(bin/ob1\\.mjs|src/index\\.ts)',
+  processMatch: '@overbrilliant/ob1/(bin/ob1\\.mjs|src/index\\.ts)', // the real program paths only; a bare /ob1 matched unrelated command lines
   files: [AUTH],
   email: labelOf,
   async usage(cred, { signal }) {
