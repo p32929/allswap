@@ -111,7 +111,7 @@ export async function dashboard(api) {
         line = `   ${live ? green('●') : dim('○')} ${fit(name, emailW)}${usageCell(r.g, r.s, pending > 0)}`;
       }
       line = fit(line, W - 1) + ' ';
-      lines.push(on ? `${ESC}48;5;237m${cyan('▌')}${line.slice(1).replaceAll(`${ESC}0m`, `${ESC}0m${ESC}48;5;237m`)}${ESC}0m` : line);
+      lines.push(on ? ` ${cyan('❯')}${line.slice(2)}` : line); // rows start with 3 spaces; the pointer takes the 2nd
     });
     while (lines.length < bodyH + 2) lines.push('');
     lines.push(dim('─'.repeat(W)));
