@@ -9,7 +9,7 @@
 - [x] Kilo Code (`kilo`) (untested with a real login)
 - [ ] HeartCode (`heartcode`) — not needed (user)
 - [x] Clixad (`clixad-pow`)
-- [ ] Freebuff (`freebuff`)
+- [x] Freebuff (`freebuff`)
 - [ ] SparrowCodes (`sparrowcodes`)
 - [ ] Omi (`omi`)
 - [ ] Neuron (`neuron`)

@@ -147,3 +147,17 @@ test('clixad: wallet response (fake values) -> free-limit percent; labels', () =
   assert.equal(labelOf({ userId: '12345678-aaaa' }), 'clixad 12345678');
   assert.equal(clixad.identity({ profile: JSON.stringify({ email: 'e@x.y' }) }), 'e@x.y');
 });
+
+import freebuff, { sessionItems, labelOf as fbLabel } from '../src/providers/freebuff.js';
+test('freebuff: session response (fake values) -> daily freebucks percent; labels', () => {
+  const s = { status: 'none', freebucks: { balance: 5, daily: { limit: 25, spent: 20, remaining: 5, resetAt: '2026-12-18T20:00:00.000Z' }, wallet: { balance: 0, monthlyBonus: 0 } } };
+  assert.deepEqual(sessionItems(s), [{ label: 'daily', percentLeft: 20, resetsAt: '2026-12-18T20:00:00.000Z', note: '5/25' }]);
+  assert.equal(sessionItems({ freebucks: { ...s.freebucks, wallet: { balance: 7 } } })[0].note, '+7 wallet');
+  assert.equal(sessionItems({ freebucks: { daily: { limit: 25, remaining: 0 } } })[0].percentLeft, 0);
+  assert.throws(() => sessionItems({}));
+  assert.throws(() => sessionItems({ freebucks: { daily: { limit: 0, remaining: 0 } } }));
+  assert.equal(fbLabel({ email: 'a@b.c', name: 'N' }), 'a@b.c');
+  assert.equal(fbLabel({ name: 'Nameonly' }), 'Nameonly');
+  assert.equal(fbLabel({ id: '12345678-aaaa' }), 'freebuff 12345678');
+  assert.equal(freebuff.identity({ profile: JSON.stringify({ email: 'e@x.y' }) }), 'e@x.y');
+});
