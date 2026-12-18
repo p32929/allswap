@@ -55,3 +55,9 @@ test('dashboard bar and fit', () => {
   assert.equal(visLen(fit('abcdef', 4)), 4);
   assert.match(fit('\x1b[32mabcdef\x1b[0m', 4), /^\x1b\[32mabc/); // cutting keeps colors
 });
+
+import vibe from '../src/providers/vibe.js';
+test('vibe slot label is a non-secret fingerprint', () => {
+  assert.equal(vibe.email('abcdefgh-1234-WXYZ\n'), 'key …WXYZ');
+  assert.throws(() => vibe.email('short'));
+});

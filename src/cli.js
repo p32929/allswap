@@ -7,10 +7,11 @@ import { load, save, slotDir, writeAtomic } from './store.js';
 import agy from './providers/agy.js';
 import codex from './providers/codex.js';
 import copilot from './providers/copilot.js';
+import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
-const providers = { agy, codex, copilot };
+const providers = { agy, codex, copilot, vibe };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
