@@ -132,7 +132,7 @@ test('cursor: labels and period usage items', () => {
   assert.throws(() => cursorItems({}), /unexpected/);
 });
 
-import ob1, { statusItems as ob1Items, labelOf as ob1Label } from '../src/providers/ob1.js';
+import ob1, { statusItems as ob1Items, labelOf as ob1Label, pageEmail as ob1PageEmail } from '../src/providers/ob1.js';
 test('ob1: labels and billing status items (cap, and peak fallback)', () => {
   const jwt = (e) => `h.${Buffer.from(JSON.stringify(e)).toString('base64url')}.s`;
   assert.equal(ob1Label(JSON.stringify({ token: jwt({ email: 'a@example.invalid' }) })), 'a@example.invalid');
@@ -143,6 +143,9 @@ test('ob1: labels and billing status items (cap, and peak fallback)', () => {
   assert.deepEqual([real.items[0].percentLeft, real.items[0].note], [75, '$5.00/$20.00']);
   const fb = ob1Items({ plan: 'payg', credits_remaining: 2.5 }, 10);
   assert.deepEqual([fb.items[0].percentLeft, fb.peak], [25, 10]);
-  assert.equal(ob1Items({ plan: 'free', credits_remaining: 0 }, 0).items[0].percentLeft, 0);
+  const free = ob1Items({ plan: 'free', credits_remaining: 0, credits_per_month: 0, period_start: 0, month: { cap: 0, used: 0 } }, undefined); // real free-plan shape
+  assert.deepEqual([free.items[0].percentLeft, free.items[0].note], [0, 'free plan']);
+  assert.equal(ob1PageEmail('<div class="av-menu">\n <div class="em">a@example.invalid</div>\n</div>'), 'a@example.invalid');
+  assert.equal(ob1PageEmail('<input placeholder="you@example.com">'), null);
   assert.throws(() => ob1Items(null), /unexpected/);
 });
