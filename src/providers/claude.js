@@ -230,8 +230,16 @@ export default {
       })());
       o = oauthOf(creds);
     }
-    const res = await fetch('https://api.anthropic.com/api/oauth/usage', { signal, headers: { authorization: `Bearer ${o.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'user-agent': UA } });
+    const headers = { authorization: `Bearer ${o.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', 'user-agent': UA };
+    // The plan's display name ("Ultra" shares the Max 20x tier) only comes from the profile; it's optional.
+    const [res, prof] = await Promise.all([
+      fetch('https://api.anthropic.com/api/oauth/usage', { signal, headers }),
+      fetch('https://api.anthropic.com/api/oauth/profile', { signal, headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
     if (!res.ok) throw new Error(res.status === 401 ? 'login rejected, sign in again' : `HTTP ${res.status} from usage`);
-    return usageItems(await res.json(), o);
+    const items = usageItems(await res.json(), o);
+    const name = prof?.organization?.plan_display_name;
+    if (items[0] && typeof name === 'string' && name) items[0].note = name;
+    return items;
   },
 };

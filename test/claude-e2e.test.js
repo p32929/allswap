@@ -119,6 +119,6 @@ test('usage: expired live token is not refreshed while Claude runs; a saved acco
     const items = await p.usage(slotCred, { ...ctx, persist: (c) => saved.push([calls.length, JSON.parse(c.secrets.credentials).claudeAiOauth.refreshToken]) });
     assert.deepEqual(saved, [[1, 'rt-new']]);                         // persisted after the token call, before the usage call
     assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['5h', 90], ['week', 80]]);
-    assert.ok(String(calls.at(-1)).endsWith('/api/oauth/usage'));
+    assert.ok(calls.slice(1).some((u) => String(u).endsWith('/api/oauth/usage'))); // usage is called after the token refresh (the profile call for the plan name runs alongside)
   } finally { globalThis.fetch = realFetch; fs.writeFileSync(credPath, creds('alice')); }
 });

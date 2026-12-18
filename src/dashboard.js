@@ -52,7 +52,7 @@ function usageCell(g, s, pending) {
   if (!e) return dim(pending ? 'checking…' : 'usage ?');
   if (!e.items) return dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`);
   if (!e.items.length) return dim('no limits reported');
-  const cells = e.items.slice(0, 2).map((i) => (use.hasPercent(i) ? `${dim(i.label.padEnd(5))} ${bar(i.percentLeft)} ${tint(i.percentLeft)(`${i.percentLeft}%`.padStart(4))}${i.note ? dim(` (${i.note})`) : ''}` : `${dim(i.label.padEnd(5))} ${(i.ok === false ? red : green)(i.text)}`)); // text items: green, red when ok === false
+  const cells = e.items.slice(0, 2).map((i) => (use.hasPercent(i) ? `${dim(i.label.padEnd(5))} ${bar(i.percentLeft)} ${tint(i.percentLeft)(`${i.percentLeft}%`.padStart(4))}${dim(" left")}${i.note ? dim(` (${i.note})`) : ''}` : `${dim(i.label.padEnd(5))} ${(i.ok === false ? red : green)(i.text)}`)); // text items: green, red when ok === false
   const pct = e.items.filter(use.hasPercent);
   const worst = pct.length ? pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a)) : null;
   const reset = worst?.resetsAt && use.resetIn(worst.resetsAt);
