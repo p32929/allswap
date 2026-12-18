@@ -61,3 +61,13 @@ test('vibe slot label is a non-secret fingerprint', () => {
   assert.equal(vibe.email('abcdefgh-1234-WXYZ\n'), 'key …WXYZ');
   assert.throws(() => vibe.email('short'));
 });
+
+import { budgetItems } from '../src/providers/vibe.js';
+test('vibe budget parser: percent used becomes percent left, per budget and window', () => {
+  const items = budgetItems({
+    vibe_budget: { windows: [{ name: 'month', usage_percentage: 69.84, resets_at: 'R' }] },
+    api_budget: { windows: [{ name: 'month', usage_percentage: 0.56, resets_at: 'R' }, { name: 'week', usage_percentage: 100.4 }] },
+  });
+  assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['vibe', 30], ['api', 99], ['api week', 0]]);
+  assert.deepEqual(budgetItems({}), []);
+});
