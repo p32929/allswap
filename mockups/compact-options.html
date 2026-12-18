@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>aswap — compact layout options</title>
+<style>
+  :root { --bg:#0d1117; --fg:#c9d1d9; --dim:#6e7681; --line:#30363d; --g:#3fb950; --r:#f85149; --y:#d29922; --c:#39c5cf; }
+  body { margin:0; padding:32px; background:#161b22; color:#e6edf3; font:15px/1.5 -apple-system, system-ui, sans-serif; }
+  h1 { margin:0 0 4px; } p.lead { color:#8b949e; margin:0 0 32px; max-width:900px; }
+  section { margin-bottom:56px; } h2 { margin:0 0 4px; font-size:20px; } h2 span.k { color:var(--g); }
+  .why { color:#8b949e; margin:0 0 14px; max-width:900px; }
+  .pros { color:#8b949e; font-size:13px; margin:8px 0 0; max-width:900px; }
+  .term { background:var(--bg); border:1px solid var(--line); border-radius:10px; overflow:hidden; width:960px;
+          font:13px/1.6 "SF Mono", Menlo, Consolas, monospace; color:var(--fg); box-shadow:0 10px 30px #0008; }
+  .bar { background:#21262d; padding:6px 12px; color:var(--dim); font-size:12px; }
+  .bar i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  pre { margin:0; padding:10px 14px; white-space:pre; }
+  .d { color:var(--dim); } .g { color:var(--g); } .r { color:var(--r); } .y { color:var(--y); } .c { color:var(--c); } b { color:#fff; }
+</style>
+</head>
+<body>
+<h1>aswap: compact layouts</h1>
+<p class="lead">The same 15 tools and 26 accounts in each option, using made-up example accounts. All of them keep the same keys (enter switch, a add, d remove, t auto, r refresh, q quit).<br>Pick A, B, C or D, and tell me anything you'd change.</p>
+<div id="out"></div>
+
+<script>
+// ── fake data ──
+const T = [
+  ['Claude Code', [['alice@example.com', 1, [['5h', 64], ['week', 81]]], ['bob@example.com', 0, [['5h', 100], ['week', 22]]]]],
+  ['Antigravity', [['alice@example.com', 1, [['quota', 100]]], ['carol@example.com', 0, [['week', 0]]]]],
+  ['Codex', [['bob@example.com', 1, [['week', 12]]], ['dave@example.com', 0, [['week', 0]]]]],
+  ['GitHub Copilot', [['dave-gh', 1, [['chat', 96]]], ['erin-gh', 0, [['chat', 0]]]]],
+  ['Mistral Vibe', [['alice@example.com', 1, [['vibe', 30], ['api', 99]]], ['bob@example.com', 0, [['vibe', 88]]]]],
+  ['CodeBuddy', [['carol@example.com', 1, [['plan', 100], ['bonus', 95]]], ['bob@example.com', 0, [['plan', 70]]]]],
+  ['Kilo Code', [['alice@example.com', 1, [['credits', 0]]], ['bob@example.com', 0, [['credits', 0]]]]],
+  ['Clixad', [['alice@example.com', 1, [['free', 98]]], ['dave@example.com', 0, [['free', 100]]]]],
+  ['Freebuff', [['bob@example.com', 1, [['daily', 20]]], ['carol@example.com', 0, [['daily', 92]]]]],
+  ['SparrowCodes', [['key …90fd', 1, [['free', 54]]]]],
+  ['Omi', [['alice@example.com', 1, [['5h', 100], ['week', 0]]], ['bob@example.com', 0, [['5h', 100], ['week', 100]]]]],
+  ['Neuron', [['bob@example.com', 1, [['req', 8], ['tokens', 82]]], ['alice@example.com', 0, [['req', 100]]]]],
+  ['Kiro', [['alice@example.com', 1, [['credits', 74]]], ['bob@example.com', 0, [['credits', 0]]]]],
+  ['Cursor', [['erin@example.com', 1, [['total', 38], ['auto', 0]]], ['bob@example.com', 0, [['total', 100]]]]],
+  ['OB-1', [['carol@example.com', 1, [['credits', 0]]]]],
+];
+const worst = (items) => Math.min(...items.map((i) => i[1]));
+const col = (p) => (p >= 50 ? 'g' : p >= 20 ? 'y' : 'r');
+const bar = (p, w = 10) => { const f = Math.floor(p / 100 * w); return `<span class="g">${'█'.repeat(f)}</span><span class="r">${'█'.repeat(w - f)}</span>`; };
+const mini = (p) => { const f = Math.floor(p / 100 * 5); return `<span class="g">${'█'.repeat(f)}</span><span class="r">${'█'.repeat(5 - f)}</span>`; };
+const pct = (p) => `<span class="${col(p)}">${String(p).padStart(3)}%</span>`;
+const pad = (s, n) => s + ' '.repeat(Math.max(0, n - s.length));
+const dot = (on) => (on ? '<span class="g">●</span>' : '<span class="d">○</span>');
+const sel = (on) => (on ? '<span class="c">❯</span>' : ' ');
+const keys = (extra = '') => `<span class="d">─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>\n <span class="c">↑↓</span> <span class="d">move</span>  ${extra}<span class="c">enter</span> <span class="d">switch</span>  <span class="c">a</span> <span class="d">add</span>  <span class="c">d</span> <span class="d">remove</span>  <span class="c">t</span> <span class="d">auto</span>  <span class="c">r</span> <span class="d">refresh</span>  <span class="c">q</span> <span class="d">quit</span>`;
+const head = (sub) => ` <b>aswap</b> <span class="d">· 26 accounts across 15 tools</span>${' '.repeat(52)}<span class="g">AUTO ON</span>${sub ? '\n' + sub : ''}\n<span class="d">─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>`;
+const term = (body) => `<div class="term"><div class="bar"><i style="background:#f85149"></i><i style="background:#d29922"></i><i style="background:#3fb950"></i>&nbsp; aswap</div><pre>${body}</pre></div>`;
+
+// ── A: one line per tool, expand the selected one ──
+function A() {
+  const L = [head()];
+  T.forEach(([name, accs], ti) => {
+    const live = accs.find((a) => a[1]); const open = ti === 2;
+    const others = accs.length - 1;
+    const best = Math.max(...accs.map((a) => worst(a[2])));
+    L.push(`${sel(ti === 2 && false)} ${open ? '<span class="c">▾</span>' : '<span class="d">▸</span>'} <b>${pad(name, 15)}</b> ${dot(1)} ${pad(live[0], 20)} ${bar(worst(live[2]))} ${pct(worst(live[2]))}   <span class="d">${others ? `+${others} more · best ${best}% left` : 'only account'}</span>`);
+    if (open) accs.forEach((a, i) => L.push(`${sel(i === 1)}     ${dot(a[1])} ${pad(a[0], 20)} ${a[2].map(([l, p]) => `<span class="d">${pad(l, 5)}</span> ${bar(p)} ${pct(p)}`).join('   ')}`));
+    if (open) L.push(`       <span class="d">+ add account</span>`);
+  });
+  L.push(keys('<span class="c">→/space</span> <span class="d">expand</span>  '));
+  return term(L.join('\n'));
+}
+// ── B: sidebar of tools + selected tool's accounts ──
+function B() {
+  const L = [head()];
+  const sideRows = T.map(([name, accs], ti) => {
+    const live = accs.find((a) => a[1]); const w = worst(live[2]);
+    return `${ti === 2 ? '<span class="c">▌</span>' : ' '}${pad(name, 15)} ${mini(w)} ${pct(w)}`;
+  });
+  const [cn, ca] = T[2];
+  const right = [`<b>${cn}</b> <span class="d">· ${ca.length} accounts</span>`, '', ...ca.map((a, i) => `${sel(i === 1)} ${dot(a[1])} ${pad(a[0], 20)}`), ...ca.map(() => ''), '  <span class="d">+ add account</span>'];
+  const rightU = [`<b>${cn}</b> <span class="d">· ${ca.length} accounts</span>`, '', ...ca.flatMap((a, i) => [`${sel(i === 1)} ${dot(a[1])} <b>${a[0]}</b>`, ...a[2].map(([l, p]) => `    <span class="d">${pad(l, 6)}</span>${bar(p, 16)} ${pct(p)}`), '']), '  <span class="d">+ add account</span>'];
+  for (let i = 0; i < Math.max(sideRows.length, rightU.length); i++) L.push(`${pad('', 0)}${sideRows[i] ?? ' '.repeat(26)} <span class="d">│</span>  ${rightU[i] ?? ''}`.replace(/^(.*?)( <span class="d">│)/, (m, a, b) => a + b));
+  L.push(keys('<span class="c">←→</span> <span class="d">tools/accounts</span>  '));
+  return term(L.join('\n'));
+}
+// ── C: card grid, 3 columns ──
+function C() {
+  const cards = T.map(([name, accs]) => {
+    const lines = [`<b>${pad(name, 16)}</b><span class="d">${accs.length} acct</span>`];
+    accs.forEach((a) => { const w = worst(a[2]); lines.push(`${dot(a[1])} ${pad(a[0].replace('@example.com', '@…'), 11)} ${mini(w)} ${pct(w)}`); });
+    while (lines.length < 3) lines.push('');
+    return lines;
+  });
+  const W = 36, L = [head()];
+  for (let r = 0; r < cards.length; r += 3) {
+    const row = cards.slice(r, r + 3);
+    for (let i = 0; i < 3; i++) L.push(row.map((c, k) => { const s = c[i] ?? ''; const vis = s.replace(/<[^>]+>/g, '').length; const isSel = r === 3 && k === 0 && i === 1; return (isSel ? '<span class="c">❯</span>' : ' ') + s + ' '.repeat(Math.max(0, W - vis)); }).join('<span class="d">│</span> '));
+    L.push('');
+  }
+  L.push(keys('<span class="c">←→</span> <span class="d">columns</span>  '));
+  return term(L.join('\n'));
+}
+// ── D: dense table, one line per account, one bar (the most-limiting limit) ──
+function D() {
+  const L = [head(`   <span class="d">${pad('TOOL', 15)} ${pad('ACCOUNT', 20)} LEFT (tightest limit)     RESETS</span>`)];
+  let k = 0;
+  T.forEach(([name, accs]) => accs.forEach((a, i) => {
+    const w = worst(a[2]); const lim = a[2].find((x) => x[1] === w)[0];
+    L.push(`${sel(k++ === 5)} ${i ? ' '.repeat(15) : `<b>${pad(name, 15)}</b>`} ${dot(a[1])} ${pad(a[0], 19)} ${bar(w)} ${pct(w)} <span class="d">${pad(lim, 7)}</span>   <span class="d">${['3h', '2d', '5d', '14h', '6d'][k % 5]}</span>`);
+  }));
+  L.push(keys());
+  return term(L.join('\n'));
+}
+
+const S = [
+  ['A', 'One line per tool, expand to see accounts', '(recommended)', 'Each tool is one line: its <b>active</b> account and that account\'s tightest limit, plus how many others it has and the best one left. → or space expands a tool to show all its accounts with every bar, and only one is open at a time. 15 tools fit on one screen, and you can still see the status of everything.', A(),
+    'Pros: shortest list, with every tool\'s status visible. Cons: one extra key press to see a tool\'s other accounts.'],
+  ['B', 'Tool sidebar + account details', '', 'Left: every tool with its active account\'s tightest limit as a mini bar. Right: the selected tool\'s accounts with all their bars. ←→ moves between the sidebar and the accounts.', B(),
+    'Pros: very tidy, with full detail for one tool. Cons: other tools\' non-active accounts are only visible when you select that tool.'],
+  ['C', 'Card grid (3 columns)', '', 'Each tool is a small card listing its accounts with one mini bar each (the tightest limit). Everything is visible at once on a wide terminal.', C(),
+    'Pros: you see every account of every tool. Cons: emails get shortened, it needs a wide window (130+ columns), and navigating in 2D is a bit less obvious.'],
+  ['D', 'Dense table, one bar per account', '', 'Like today, but each account is <b>one</b> line with <b>one</b> bar (its tightest limit, labelled), the tool name shown once, and no "+ add account" rows (press a). About 30% shorter than now.', D(),
+    'Pros: closest to the current layout, with every account visible. Cons: still one line per account, so it scrolls on small windows.'],
+];
+document.getElementById('out').innerHTML = S.map(([k, t, rec, why, html, pros]) => `<section><h2><span class="k">${k}</span> · ${t} <span style="color:#8b949e;font-weight:normal">${rec}</span></h2><p class="why">${why}</p>${html}<p class="pros">${pros}</p></section>`).join('');
+</script>
+</body>
+</html>
