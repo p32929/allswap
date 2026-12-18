@@ -9,11 +9,12 @@ import codex from './providers/codex.js';
 import copilot from './providers/copilot.js';
 import codebuddy from './providers/codebuddy.js';
 import kilo from './providers/kilo.js';
+import clixad from './providers/clixad.js';
 import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
-const providers = { agy, codex, copilot, vibe, codebuddy, kilo };
+const providers = { agy, codex, copilot, vibe, codebuddy, kilo, clixad };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 

@@ -131,3 +131,19 @@ test('kilo: no total exists, so percent is against the largest balance seen (pea
   assert.equal(percentLeft(0, false, 5).percent, 0);
   assert.equal(formatItems([{ label: 'credits', percentLeft: 0, resetsAt: null, note: '-$0.006' }]), 'credits: 0% left (-$0.006)');
 });
+
+import clixad, { walletItems, labelOf } from '../src/providers/clixad.js';
+test('clixad: wallet response (fake values) -> free-limit percent; labels', () => {
+  const now = Date.parse('2026-12-18T12:00:00Z');
+  const w = { balance: 0, free_tier: { daily_credits: 120000, extra_credits: 200, credits_left: 60100 } };
+  const [i] = walletItems(w, now);
+  assert.deepEqual([i.label, i.percentLeft, i.resetsAt, i.note], ['free', 50, '2026-12-19T00:00:00.000Z', undefined]);
+  assert.equal(walletItems({ ...w, balance: 12345 }, now)[0].note, '+12,345 credits');
+  assert.equal(walletItems({ balance: 0, free_tier: { daily_credits: 100, credits_left: 0 } }, now)[0].percentLeft, 0);
+  assert.equal(walletItems({ balance: 0, free_tier: { daily_credits: 100, credits_left: 500 } }, now)[0].percentLeft, 100); // clamped
+  assert.throws(() => walletItems({}, now));
+  assert.equal(labelOf({ email: 'a@b.c', login: 'x' }), 'a@b.c');
+  assert.equal(labelOf({ login: 'octo' }), 'octo');
+  assert.equal(labelOf({ userId: '12345678-aaaa' }), 'clixad 12345678');
+  assert.equal(clixad.identity({ profile: JSON.stringify({ email: 'e@x.y' }) }), 'e@x.y');
+});

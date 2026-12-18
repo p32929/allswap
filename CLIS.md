@@ -8,7 +8,7 @@
 - [x] CodeBuddy (`codebuddy`)
 - [x] Kilo Code (`kilo`) (untested with a real login)
 - [ ] HeartCode (`heartcode`) — not needed (user)
-- [ ] Clixad (`clixad-pow`)
+- [x] Clixad (`clixad-pow`)
 - [ ] Freebuff (`freebuff`)
 - [ ] SparrowCodes (`sparrowcodes`)
 - [ ] Omi (`omi`)
