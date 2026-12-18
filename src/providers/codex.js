@@ -10,15 +10,26 @@ import path from 'node:path';
 // used_percent + limit_window_seconds + reset_at. The access token is a JWT; when it is about to expire
 // it is refreshed at auth.openai.com. Refresh tokens ROTATE, so the new tokens are saved (slot, and the
 // live file if active) before anything else happens; the refresh is skipped while codex is running.
-const windowLabel = (sec) => (sec % 86400 === 0 ? (sec === 604800 ? 'week' : `${sec / 86400}d`) : `${Math.round(sec / 3600)}h`);
+const windowLabel = (sec) => (sec === 604800 ? 'week' : sec >= 2419200 && sec <= 2678400 ? 'month' : sec % 86400 === 0 ? `${sec / 86400}d` : `${Math.round(sec / 3600)}h`);
 
+// Every limit codex reports: the main windows, code review, and any extra (per-model) limits.
 export function usageItems(u) {
-  const rl = u.rate_limit || {};
-  return [rl.primary_window, rl.secondary_window].filter(Boolean).map((w) => ({
-    label: windowLabel(w.limit_window_seconds),
-    percentLeft: Math.max(0, Math.round(100 - w.used_percent)),
-    resetsAt: w.reset_at ? new Date(w.reset_at * 1000).toISOString() : null,
-  }));
+  const items = [];
+  const add = (rl, prefix) => {
+    for (const w of [rl?.primary_window, rl?.secondary_window]) {
+      if (!w || typeof w.used_percent !== 'number') continue;
+      items.push({
+        label: (prefix ? `${prefix} ` : '') + windowLabel(w.limit_window_seconds),
+        percentLeft: Math.max(0, Math.min(100, Math.round(100 - w.used_percent))),
+        resetsAt: w.reset_at ? new Date(w.reset_at * 1000).toISOString() : null,
+      });
+    }
+  };
+  add(u.rate_limit);
+  add(u.code_review_rate_limit, 'review');
+  for (const x of Array.isArray(u.additional_rate_limits) ? u.additional_rate_limits : []) // shape varies; take any windows inside
+    add(x?.rate_limit ?? x, String(x?.limit_name ?? x?.metered_feature ?? x?.name ?? 'extra').toLowerCase().replace(/[_-]+/g, ' ').slice(0, 14));
+  return items;
 }
 
 export default {

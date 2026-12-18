@@ -56,10 +56,13 @@ const post = async (token, method, body, signal) => {
 };
 
 // Buckets with a window become one item each; the rest collapse to the lowest one ("quota").
+// With several model groups (e.g. "Gemini Models", "Claude Models"), labels get the group's first word.
 export function quotaItems(summary) {
-  const buckets = (summary.groups || []).flatMap((g) => g.buckets || []);
+  const groups = summary.groups || [];
+  const gname = (g) => String(g.displayName ?? g.name ?? g.title ?? '').split(/\s+/)[0].toLowerCase();
+  const buckets = groups.flatMap((g) => (g.buckets || []).map((b) => ({ ...b, _g: groups.length > 1 ? gname(g) : '' })));
   const win = (w) => (/5|five/i.test(w) ? '5h' : /week/i.test(w) ? 'week' : /day/i.test(w) ? 'day' : w);
-  const items = buckets.filter((b) => b.window).map((b) => ({ label: win(b.window), percentLeft: Math.round((b.remainingFraction ?? 0) * 100), resetsAt: b.resetTime || null }));
+  const items = buckets.filter((b) => b.window).map((b) => ({ label: (b._g ? `${b._g} ` : '') + win(b.window), percentLeft: Math.round((b.remainingFraction ?? 0) * 100), resetsAt: b.resetTime || null }));
   const plain = buckets.filter((b) => !b.window);
   if (plain.length) items.push({ label: 'quota', percentLeft: Math.round(Math.min(...plain.map((b) => b.remainingFraction ?? 0)) * 100), resetsAt: null });
   return items;

@@ -149,3 +149,13 @@ test('ob1: labels and billing status items (cap, and peak fallback)', () => {
   assert.equal(ob1PageEmail('<input placeholder="you@example.com">'), null);
   assert.throws(() => ob1Items(null), /unexpected/);
 });
+
+test('codex maps every reported limit; agy keeps per-model groups apart', () => {
+  const u = { rate_limit: { primary_window: { used_percent: 30, limit_window_seconds: 18000 }, secondary_window: { used_percent: 60, limit_window_seconds: 604800 } },
+    code_review_rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 604800 } },
+    additional_rate_limits: [{ limit_name: 'model_x', rate_limit: { primary_window: { used_percent: 5, limit_window_seconds: 18000 } } }] };
+  assert.deepEqual(codexItems(u).map((i) => [i.label, i.percentLeft]), [['5h', 70], ['week', 40], ['review week', 90], ['model x 5h', 95]]);
+  assert.equal(codexItems({ rate_limit: { primary_window: { used_percent: 100, limit_window_seconds: 2592000 } } })[0].label, 'month');
+  const g = quotaItems({ groups: [{ displayName: 'Gemini Models', buckets: [{ window: 'weekly', remainingFraction: 0.4 }] }, { displayName: 'Claude Models', buckets: [{ window: 'weekly', remainingFraction: 0.9 }] }] });
+  assert.deepEqual(g.map((i) => i.label), ['gemini week', 'claude week']);
+});

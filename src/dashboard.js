@@ -46,18 +46,42 @@ export function step(rows, i, d) {
   return i;
 }
 
-function usageCell(g, s, pending) {
+// Every limit of every account, in fixed columns per tool: an account without a limit (e.g. no 5h
+// window) leaves that column blank, so the same limits line up. Each cell has its own reset time.
+export function groupColumns(entries) {
+  const cols = [];
+  for (const e of entries) for (const i of e?.items ?? []) if (!cols.includes(i.label)) cols.push(i.label);
+  return cols;
+}
+function cellText(i, labelW, barW) {
+  if (!i) return '';
+  const label = dim(i.label.padEnd(labelW));
+  if (!use.hasPercent(i)) return `${label} ${(i.ok === false ? red : green)(i.text)}`;
+  const reset = i.resetsAt && use.resetIn(i.resetsAt);
+  return `${label} ${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(`${i.percentLeft}%`.padStart(4))}${dim(' left')}${i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
+}
+// Lays out one tool's usage cells for the available width: full bars if they fit, else shorter bars,
+// else as many columns as fit plus "+N more".
+export function layoutGroup(entries, avail) {
+  const cols = groupColumns(entries);
+  const labelW = Math.max(0, ...cols.map((c) => c.length));
+  for (const barW of [10, 6, 4]) {
+    const widths = cols.map((c) => Math.max(0, ...entries.map((e) => visLen(cellText(e?.items?.find((i) => i.label === c), labelW, barW)))));
+    let total = 0, n = 0;
+    for (const w of widths) { if (total + w + (n ? 3 : 0) > avail - 8) break; total += w + (n ? 3 : 0); n++; }
+    if (n === cols.length || barW === 4) return { cols, labelW, barW, widths, shown: Math.max(1, n) };
+  }
+}
+function usageCell(g, s, pending, L) {
   if (!g.p.usage) return dim('usage n/a');
   const e = g.cache[s.number];
   if (!e) return dim(pending ? 'checking…' : 'usage ?');
   if (!e.items) return dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`);
   if (!e.items.length) return dim('no limits reported');
-  const cells = e.items.slice(0, 2).map((i) => (use.hasPercent(i) ? `${dim(i.label.padEnd(5))} ${bar(i.percentLeft)} ${tint(i.percentLeft)(`${i.percentLeft}%`.padStart(4))}${dim(" left")}${i.note ? dim(` (${i.note})`) : ''}` : `${dim(i.label.padEnd(5))} ${(i.ok === false ? red : green)(i.text)}`)); // text items: green, red when ok === false
-  const pct = e.items.filter(use.hasPercent);
-  const worst = pct.length ? pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a)) : null;
-  const reset = worst?.resetsAt && use.resetIn(worst.resetsAt);
+  const cells = L.cols.slice(0, L.shown).map((c, k) => fit(cellText(e.items.find((i) => i.label === c), L.labelW, L.barW), L.widths[k]));
+  const hidden = L.cols.slice(L.shown).filter((c) => e.items.some((i) => i.label === c)).length;
   const old = Date.now() - e.at > use.STALE_MS || e.error;
-  return cells.join('   ') + (reset ? `   ${dim('resets')} ${reset}` : '') + (old ? dim(` (old, ${use.ageText(e.at)})`) : '') + (pending ? dim(' ⟳') : '');
+  return cells.join('   ').trimEnd() + (hidden ? dim(`   +${hidden} more`) : '') + (old ? dim(` (old, ${use.ageText(e.at)})`) : '') + (pending ? dim(' ⟳') : '');
 }
 
 // ── the interactive part ──
@@ -106,7 +130,8 @@ export async function dashboard(api) {
     const on = auto.readSettings().auto;
     const tag = terminal ? green('AUTO ON (running in terminal)') : on ? `${green(bold('AUTO ON'))} ${dim('· t to turn off')}` : `${yellow('AUTO OFF')} ${dim('· press')} ${cyan('t')} ${dim('to turn on')}`;
     const right = `${update ? `${yellow(`update ${update} available · u`)}  ` : ''}${tag}  ${pending ? dim('refreshing usage…') : dim('r refresh')}`;
-    const left = ` ${bold('aswap')} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`;
+    for (const g of groups) g.layout = null; // usage or width may have changed since the last draw
+    const left = ` ${bold('aswap')} ${dim(`v${upd.installed()}`)} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`;
     lines.push(fit(left, W - visLen(right) - 1) + right + ' ');
     lines.push(dim('─'.repeat(W)));
     const bodyH = Math.max(3, H - 5);
@@ -133,7 +158,8 @@ export async function dashboard(api) {
       } else {
         const live = r.g.isLive(r.s);
         const name = live ? bold(r.s.email) : r.s.email;
-        line = `   ${live ? green('●') : dim('○')} ${fit(name, emailW)}${usageCell(r.g, r.s, pending > 0)}`;
+        r.g.layout ??= layoutGroup(r.g.slots.map((x) => r.g.cache[x.number]), W - 5 - emailW);
+        line = `   ${live ? green('●') : dim('○')} ${fit(name, emailW)}${usageCell(r.g, r.s, pending > 0, r.g.layout)}`;
       }
       line = fit(line, W - 1) + ' ';
       lines.push(on ? ` ${cyan('❯')}${line.slice(2)}` : line); // rows start with 3 spaces; the pointer takes the 2nd
@@ -215,7 +241,7 @@ export async function dashboard(api) {
   }
 
   // Shown while reload() reads every tool's login (Keychain lookups take a moment).
-  const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`· ${text}`)}`);
+  const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`v${upd.installed()} · ${text}`)}`);
 
   readline.emitKeypressEvents(process.stdin);
   enter();
