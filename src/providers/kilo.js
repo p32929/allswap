@@ -11,7 +11,11 @@
 // usage); without a cache entry the label is "kilo <id prefix>".
 // Usage: GET /api/profile/balance (Bearer Kilo token) -> { balance: -0.005962, isDepleted: true }, the
 // balance in US DOLLARS (the CLI uses `.balance` as-is). There is no allowance/limit in the response,
-// so it is shown as text, e.g. "-$0.006 (depleted)".
+// so there is no true total. /api/profile/usage?period=month lists daily spend (total_cost) but not what was
+// granted. FALLBACK for a percentage: depleted or <= 0 balance is 0%; otherwise the denominator is the
+// largest positive balance ever seen for that account (peak.json, per kiloUserId), so the bar is 100% on
+// first sight and shrinks as credits are spent (a top-up raises the peak). The exact dollars ride along
+// as a note.
 // Process: `kilo` is a node wrapper around a native binary; processMatch matches either command line.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,6 +56,15 @@ export async function resolveIdentity(cred, signal) {
   return email || null;
 }
 
+export const peakFile = () => path.join(cliDir('kilo'), 'peak.json');
+const readPeaks = () => { try { return JSON.parse(fs.readFileSync(peakFile(), 'utf8')); } catch { return {}; } };
+// Percent of credits left against the largest balance seen so far; records a new peak.
+export function percentLeft(balance, depleted, peak) {
+  if (depleted || !(balance > 0)) return { percent: 0, peak };
+  const p = Math.max(peak || 0, balance);
+  return { percent: Math.max(0, Math.min(100, Math.round((balance / p) * 100))), peak: p };
+}
+
 export const usd = (n) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(Math.abs(n) >= 1 ? 2 : 3)}`;
 
 // Find the first number under a balance-like key, however the response nests it.
@@ -85,6 +98,10 @@ export default {
     const n = balanceOf(body);
     if (n === null) throw new Error('unexpected balance response');
     resolveIdentity(cred, signal).catch(() => {}); // keep the label cache warm
-    return [{ label: 'balance', text: usd(n) + (body.isDepleted ? ' (depleted)' : ''), ok: !body.isDepleted && n > 0 }];
+    const id = jwtClaims(token).kiloUserId || 'unknown';
+    const peaks = readPeaks();
+    const { percent, peak } = percentLeft(n, body.isDepleted, peaks[id]);
+    if (peak && peak !== peaks[id]) writeAtomic(peakFile(), JSON.stringify({ ...readPeaks(), [id]: peak }, null, 2) + '\n');
+    return [{ label: 'credits', percentLeft: percent, resetsAt: null, note: usd(n) }];
   },
 };

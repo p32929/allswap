@@ -32,7 +32,7 @@ export function formatItems(items, now = Date.now()) {
   const pct = items.filter(hasPercent);
   const worst = pct.length ? pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a)) : null;
   const reset = worst?.resetsAt && resetIn(worst.resetsAt, now);
-  return items.map((i) => (hasPercent(i) ? `${i.label}: ${i.percentLeft}% left` : `${i.label}: ${i.text}`)).join(' · ') + (reset ? ` (resets ${reset})` : '');
+  return items.map((i) => (hasPercent(i) ? `${i.label}: ${i.percentLeft}% left${i.note ? ` (${i.note})` : ''}` : `${i.label}: ${i.text}`)).join(' · ') + (reset ? ` (resets ${reset})` : '');
 }
 
 export const ageText = (at, now = Date.now()) => {

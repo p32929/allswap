@@ -90,7 +90,7 @@ test('codebuddy: label from the access token email (file copy is masked); credit
   assert.deepEqual(creditItems({ Accounts: [pkg(1, 30, 0, 3, 'x')] }), []);
 });
 
-import kilo, { balanceOf, usd } from '../src/providers/kilo.js';
+import kilo, { balanceOf, usd, percentLeft } from '../src/providers/kilo.js';
 test('kilo: labels for plausible auth.json shapes, defensive balance parse', () => {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const jwt = `h.${b64({ email: 'me@x.com' })}.s`;
@@ -121,4 +121,13 @@ test('kilo: real response shape (fake values): balance is in dollars, token has 
   assert.equal(usd(-0.005962), '-$0.006');
   assert.equal(usd(4.2), '$4.20');
   assert.equal(usd(0), '$0.000');
+});
+
+test('kilo: no total exists, so percent is against the largest balance seen (peak); depleted is 0%', () => {
+  assert.deepEqual(percentLeft(5, false, undefined), { percent: 100, peak: 5 }); // first sight
+  assert.deepEqual(percentLeft(3.5, false, 5), { percent: 70, peak: 5 });
+  assert.deepEqual(percentLeft(8, false, 5), { percent: 100, peak: 8 }); // top-up raises the peak
+  assert.deepEqual(percentLeft(-0.006, true, 5), { percent: 0, peak: 5 });
+  assert.equal(percentLeft(0, false, 5).percent, 0);
+  assert.equal(formatItems([{ label: 'credits', percentLeft: 0, resetsAt: null, note: '-$0.006' }]), 'credits: 0% left (-$0.006)');
 });
