@@ -1,0 +1,27 @@
+// macOS Keychain via /usr/bin/security. Writes go through `security -i` (stdin) with a
+// hex value so secrets never appear in argv (visible in `ps`).
+import { spawnSync } from 'node:child_process';
+
+const SECURITY = '/usr/bin/security';
+const STDIN_LIMIT = 4096 - 64; // security -i reads lines with a 4096-byte buffer
+const q = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+export function get(service, account) {
+  const r = spawnSync(SECURITY, ['find-generic-password', '-s', service, '-a', account, '-w'], { encoding: 'utf8', timeout: 5000 });
+  if (r.status === 0) return r.stdout.replace(/\n$/, '');
+  if (r.status === 44) return null; // item not found
+  throw new Error(`keychain read failed (${service}/${account}, rc=${r.status}): ${(r.stderr || '').trim()}`);
+}
+
+export function set(service, account, value) {
+  const cmd = `add-generic-password -U -s ${q(service)} -a ${q(account)} -X ${Buffer.from(value).toString('hex')}\n`;
+  // ponytail: no argv fallback (would expose the secret in ps); values >~2KB are refused.
+  if (Buffer.byteLength(cmd) > STDIN_LIMIT) throw new Error('credential too large for security -i stdin');
+  const r = spawnSync(SECURITY, ['-i'], { input: cmd, encoding: 'utf8', timeout: 5000 });
+  if (r.status !== 0) throw new Error(`keychain write failed (${service}/${account}): ${(r.stderr || '').trim()}`);
+}
+
+export function del(service, account) {
+  const r = spawnSync(SECURITY, ['delete-generic-password', '-s', service, '-a', account], { encoding: 'utf8', timeout: 5000 });
+  if (r.status !== 0 && r.status !== 44) throw new Error(`keychain delete failed (${service}/${account}): ${(r.stderr || '').trim()}`);
+}

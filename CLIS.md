@@ -1,0 +1,18 @@
+# aswap — supported CLIs
+
+- [x] Antigravity (`agy`)
+- [x] Codex (`codex`)
+- [ ] GitHub Copilot (`copilot`)
+- [ ] opencode (`opencode`)
+- [ ] Mistral Vibe (`vibe-acp`)
+- [ ] CodeBuddy (`codebuddy`)
+- [ ] Kilo Code (`kilo`)
+- [ ] HeartCode (`heartcode`)
+- [ ] Clixad (`clixad-pow`)
+- [ ] Freebuff (`freebuff`)
+- [ ] SparrowCodes (`sparrowcodes`)
+- [ ] Omi (`omi`)
+- [ ] Neuron (`neuron`)
+- [ ] Kiro (`kiro-cli`)
+- [ ] Cursor (`cursor-agent`)
+- [ ] OB-1 (`ob1`)
