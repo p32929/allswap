@@ -6,9 +6,10 @@ import * as acc from './accounts.js';
 import { load, save, slotDir, writeAtomic } from './store.js';
 import agy from './providers/agy.js';
 import codex from './providers/codex.js';
+import copilot from './providers/copilot.js';
 import { select, confirm } from './menu.js';
 
-const providers = { agy, codex };
+const providers = { agy, codex, copilot };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the interactive menu (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
@@ -20,6 +21,10 @@ const items = (p) => p.keychain?.accounts ?? []; // providers may be file-only (
 const safeEmail = (p, v) => { try { return p.email(v); } catch { return null; } };
 
 function mkCred(p, raw, files) {
+  if (p.identity) { // provider knows who is logged in (e.g. a username in its own config)
+    const email = p.identity(files);
+    return email ? { email, secrets: raw, files, raw } : null;
+  }
   // identity comes from the first keychain item present, else from the first file's contents
   const first = items(p).find((a) => a in raw);
   const file = p.files.find((f) => f in files);
@@ -31,6 +36,7 @@ function mkCred(p, raw, files) {
 }
 
 function readLive(p) {
+  if (p.read) return p.read(); // provider-specific read (login state lives inside a shared config file)
   const raw = {};
   for (const a of items(p)) { const v = kc.get(p.keychain.service, a); if (v !== null) raw[a] = v; }
   const files = {};
@@ -40,6 +46,7 @@ function readLive(p) {
 
 // Makes the live state exactly cred: keychain items and files not in it are deleted.
 function writeLive(p, cred) {
+  if (p.write) return p.write(cred);
   for (const f of p.files) {
     if (f in cred.files) writeAtomic(f, Buffer.from(cred.files[f], 'base64'));
     else fs.rmSync(f, { force: true });

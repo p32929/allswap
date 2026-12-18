@@ -2,7 +2,7 @@
 
 - [x] Antigravity (`agy`)
 - [x] Codex (`codex`)
-- [ ] GitHub Copilot (`copilot`)
+- [x] GitHub Copilot (`copilot`)
 - [ ] opencode (`opencode`)
 - [ ] Mistral Vibe (`vibe-acp`)
 - [ ] CodeBuddy (`codebuddy`)

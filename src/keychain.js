@@ -25,3 +25,8 @@ export function del(service, account) {
   const r = spawnSync(SECURITY, ['delete-generic-password', '-s', service, '-a', account], { encoding: 'utf8', timeout: 5000 });
   if (r.status !== 0 && r.status !== 44) throw new Error(`keychain delete failed (${service}/${account}): ${(r.stderr || '').trim()}`);
 }
+
+// Attribute-only lookup: never decrypts, so it can't trigger an access prompt.
+export function exists(service, account) {
+  return spawnSync(SECURITY, ['find-generic-password', '-s', service, '-a', account], { timeout: 5000 }).status === 0;
+}
