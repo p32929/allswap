@@ -14,5 +14,5 @@
 - [x] Omi (`omi`)
 - [x] Neuron (`neuron`) (untested with a real login)
 - [x] Kiro (`kiro-cli`) (token refresh untested)
-- [ ] Cursor (`cursor-agent`)
+- [x] Cursor (`cursor-agent`) (untested with a real login)
 - [ ] OB-1 (`ob1`)

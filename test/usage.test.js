@@ -118,3 +118,16 @@ test('kiro: token row, labels, credit items', () => {
   assert.equal(kiroItems(u)[0].resetsAt, '2027-01-01T00:00:00.000Z');
   assert.throws(() => kiroItems({ usageBreakdownList: [] }), /unexpected/);
 });
+
+import cursor, { periodItems as cursorItems, labelOf as cursorLabel } from '../src/providers/cursor.js';
+test('cursor: labels and period usage items', () => {
+  const jwt = `h.${Buffer.from(JSON.stringify({ sub: 'google-oauth2|user_ABCD1234' })).toString('base64url')}.s`;
+  assert.equal(cursorLabel({ email: 'a@example.invalid' }, jwt), 'a@example.invalid');
+  assert.equal(cursorLabel(null, jwt), 'cursor …1234');
+  assert.equal(cursor.identity({}, {}), null);
+  assert.equal(cursor.identity({}, { access: jwt }), 'cursor …1234');
+  const items = cursorItems({ billingCycleEnd: '1799920518093', planUsage: { totalPercentUsed: 62, autoPercentUsed: 100, apiPercentUsed: 0.4 } });
+  assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['total', 38], ['auto', 0], ['api', 100]]);
+  assert.equal(items[0].resetsAt, new Date(1799920518093).toISOString());
+  assert.throws(() => cursorItems({}), /unexpected/);
+});
