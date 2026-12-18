@@ -103,7 +103,8 @@ export async function dashboard(api) {
     const accounts = groups.reduce((n, g) => n + g.slots.length, 0);
     const lines = [];
     const terminal = auto.lockHolder() !== null; // `aswap auto` in a terminal owns the engine
-    const tag = terminal ? green('AUTO ON (running in terminal)') : auto.readSettings().auto ? green('AUTO ON') : dim('AUTO OFF');
+    const on = auto.readSettings().auto;
+    const tag = terminal ? green('AUTO ON (running in terminal)') : on ? `${green(bold('AUTO ON'))} ${dim('· t to turn off')}` : `${yellow('AUTO OFF')} ${dim('· press')} ${cyan('t')} ${dim('to turn on')}`;
     const right = `${update ? `${yellow(`update ${update} available · u`)}  ` : ''}${tag}  ${pending ? dim('refreshing usage…') : dim('r refresh')}`;
     const left = ` ${bold('aswap')} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`;
     lines.push(fit(left, W - visLen(right) - 1) + right + ' ');
@@ -146,7 +147,7 @@ export async function dashboard(api) {
     const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
     lines.push(fit(m, W));
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('t', 'auto'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
+    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('t', auto.readSettings().auto ? 'auto off' : 'auto on'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
