@@ -1,9 +1,10 @@
 {
-  "name": "aswap",
+  "name": "allswap",
   "version": "0.1.0",
   "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS, Linux, Windows)",
   "type": "module",
   "bin": {
+    "allswap": "bin/aswap.js",
     "aswap": "bin/aswap.js"
   },
   "scripts": {
@@ -30,10 +31,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/p32929/aswap.git"
+    "url": "git+https://github.com/p32929/allswap.git"
   },
-  "homepage": "https://github.com/p32929/aswap#readme",
+  "homepage": "https://github.com/p32929/allswap#readme",
   "bugs": {
-    "url": "https://github.com/p32929/aswap/issues"
+    "url": "https://github.com/p32929/allswap/issues"
   }
 }

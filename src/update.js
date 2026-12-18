@@ -5,7 +5,7 @@ import path from 'node:path';
 import { ROOT, writeAtomic } from './store.js';
 
 export const DAY = 24 * 3600e3;
-export const NAME = 'aswap';
+export const NAME = 'allswap';
 const FILE = path.join(ROOT, 'update.json');
 
 export const installed = () => JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;

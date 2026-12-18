@@ -1,16 +1,18 @@
-# aswap
+# allswap
 
 **All swap: one account switcher and usage dashboard for all the popular AI coding CLIs.**
 
-![aswap dashboard](https://raw.githubusercontent.com/p32929/aswap/main/docs/screenshots/dashboard.png)
+![allswap dashboard](https://raw.githubusercontent.com/p32929/allswap/main/docs/screenshots/dashboard.png)
 
 Keep several accounts for Claude Code, Codex, Copilot, Kiro, Cursor and more. See how much is left on each one, switch with one key, and let auto mode move you to the next account before you hit a limit.
 
 ## Install
 
 ```sh
-npm i -g aswap
+npm i -g allswap
 ```
+
+Then run `allswap`, or the short alias `aswap`.
 
 Requires Node.js 22.5 or newer. Works on macOS, Linux and Windows.
 

@@ -30,7 +30,7 @@ const providers = { claude, agy, codex, copilot, vibe, codebuddy, kilo, clixad, 
 // A provider with `platforms` (e.g. ['darwin']) only works there; without it, everywhere.
 const supported = (p) => !p.platforms || p.platforms.includes(process.platform);
 const UNSUPPORTED = 'not supported on this OS yet';
-const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n       aswap auto [--dry-run]   switch accounts before limits are hit (--dry-run: one pass, only prints)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
+const USAGE = `usage: aswap (or allswap)   open the dashboard (needs a terminal)\n       aswap auto [--dry-run]   switch accounts before limits are hit (--dry-run: one pass, only prints)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
 // A login = a set of keychain items (provider.keychain.accounts, in precedence order; the
 // first one present decides the email) plus optional files. cred = { email, secrets: {account: value}, files, raw }.
@@ -326,7 +326,7 @@ export async function main(argv) {
   if ((cmd === 'switch' || cmd === 'remove') && !arg) throw new Error(`${cmd} needs a slot number or email`);
   await commands[cmd](p, arg);
   const latest = upd.available();
-  if (latest && !argv.includes('--json')) console.error(process.stderr.isTTY ? `\x1b[2mupdate ${latest} available: npm i -g aswap@latest\x1b[0m` : `update ${latest} available: npm i -g aswap@latest`);
+  if (latest && !argv.includes('--json')) console.error(process.stderr.isTTY ? `\x1b[2mupdate ${latest} available: npm i -g allswap@latest\x1b[0m` : `update ${latest} available: npm i -g allswap@latest`);
 }
 
 // exported for tests/ad-hoc use
