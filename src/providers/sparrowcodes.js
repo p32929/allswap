@@ -1,0 +1,85 @@
+// SparrowCodes (`sparrowcodes`, an opencode-v2-style CLI with a background service). It keeps SEVERAL
+// credentials per integration itself, in its own database (sparrowcodes.db) which the service holds
+// open, so aswap never touches the database: everything goes through the CLI:
+//   `auth export` -> [{ id, integrationID, label, active, value: { type: "key", key } }]  (secrets!)
+//   `auth switch sparrowcodes <id>` makes one active; `auth import` (stdin) restores a deleted one.
+// A slot = the active credential's API key (label: "key …last4"; keys carry no email). Forget (used by
+// the add flow) never logs out: it just hides the current credentials until `auth login` adds a new one.
+// Usage: GET https://api.sparrowcodes.com/v1/plan -> { data: { free: { limit, used, resets_at }, plan, auto } }
+//   (daily free requests: a real total), plus /v1/credits -> { data: { balance } } as a dim note.
+//   Shapes for a paid `plan` are unknown; handled defensively (limit/used if present).
+// Process: the background service (`serve --service`) always runs, so the close-running check only matches
+// an interactive session started with no arguments.
+import { spawnSync } from 'node:child_process';
+
+const INTEGRATION = 'sparrowcodes';
+const API = process.env.SPARROWCODES_URL || 'https://api.sparrowcodes.com/v1';
+const hidden = new Set(); // credential ids ignored until the next login (see forget above)
+
+const run = (args, input) => spawnSync('sparrowcodes', args, { encoding: 'utf8', input, timeout: 10000 });
+function exportAll() {
+  const r = run(['auth', 'export']);
+  try { return JSON.parse(r.stdout).filter((c) => c.integrationID === INTEGRATION && c.value?.key); } catch { return []; }
+}
+export const fingerprint = (key) => `key …${String(key).slice(-4)}`;
+
+// plan = the /v1/plan `data` object. Returns usage items (percent left of each limit that has one).
+export function planItems(plan, creditsBalance) {
+  const items = [];
+  const add = (label, b) => {
+    if (b && typeof b.limit === 'number' && b.limit > 0 && typeof b.used === 'number') {
+      items.push({ label, percentLeft: Math.max(0, Math.min(100, Math.round(((b.limit - b.used) / b.limit) * 100))), resetsAt: b.resets_at || null, note: `${Math.max(0, b.limit - b.used)}/${b.limit}` });
+    }
+  };
+  add('free', plan?.free); add('plan', plan?.plan); add('auto', plan?.auto);
+  if (items.length && creditsBalance > 0) items[0].note = `${items[0].note}, $${creditsBalance.toFixed(2)}`;
+  return items;
+}
+
+export default {
+  id: 'sparrowcodes',
+  name: 'SparrowCodes',
+  loginCmd: ['sparrowcodes', 'auth', 'login', INTEGRATION],
+  loginNote: '(paste the new account\'s API key when asked)',
+  processName: 'sparrowcodes',
+  processMatch: '/sparrowcodes(\\.exe)?$',
+  secretKeys: ['key'],
+  files: [],
+  identity: (_files, raw) => (raw.key ? fingerprint(raw.key) : null),
+  read() {
+    const cands = exportAll().filter((c) => !hidden.has(c.id));
+    let live = cands.find((c) => c.active);
+    if (!live && hidden.size && cands.length) { // a login just added a credential without activating it: make it the live one
+      live = cands.at(-1);
+      if (run(['auth', 'switch', INTEGRATION, live.id]).status !== 0) return null;
+    }
+    if (!live) return null;
+    const key = live.value.key;
+    return { email: fingerprint(key), secrets: { key }, files: { profile: JSON.stringify({ id: live.id, label: live.label }) }, raw: { key } };
+  },
+  write(cred) {
+    if (!cred.secrets.key) { for (const c of exportAll()) hidden.add(c.id); return; } // forget
+    hidden.clear();
+    const all = exportAll();
+    let target = all.find((c) => c.value.key === cred.secrets.key);
+    if (!target) { // it was logged out in the meantime: put it back (secret goes over stdin)
+      const p = JSON.parse(cred.files.profile);
+      const item = { id: p.id, integrationID: INTEGRATION, label: p.label, active: false, value: { type: 'key', key: cred.secrets.key } };
+      const r = run(['auth', 'import'], JSON.stringify([item]));
+      if (r.status !== 0) throw new Error('could not restore the credential in SparrowCodes');
+      target = item;
+    }
+    if (target.active) return;
+    const r = run(['auth', 'switch', INTEGRATION, target.id]);
+    if (r.status !== 0) throw new Error('sparrowcodes auth switch failed');
+  },
+  async usage(cred, { signal }) {
+    const headers = { authorization: `Bearer ${cred.secrets.key}`, 'user-agent': 'aswap' };
+    const r = await fetch(`${API}/plan`, { signal, headers });
+    if (!r.ok) throw new Error(r.status === 401 ? 'key rejected' : `HTTP ${r.status} from plan`);
+    const credits = await fetch(`${API}/credits`, { signal, headers }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const items = planItems((await r.json()).data, credits?.data?.balance);
+    if (!items.length) throw new Error('no limits reported');
+    return items;
+  },
+};

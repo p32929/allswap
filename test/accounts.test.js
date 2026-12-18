@@ -161,3 +161,16 @@ test('freebuff: session response (fake values) -> daily freebucks percent; label
   assert.equal(fbLabel({ id: '12345678-aaaa' }), 'freebuff 12345678');
   assert.equal(freebuff.identity({ profile: JSON.stringify({ email: 'e@x.y' }) }), 'e@x.y');
 });
+
+import sparrow, { planItems, fingerprint as spFp } from '../src/providers/sparrowcodes.js';
+test('sparrowcodes: /v1/plan shape (fake values) -> percent of each limit; key fingerprint', () => {
+  const plan = { auto: null, free: { limit: 50, max_context_tokens: 64000, resets_at: '2026-12-19T00:00:00Z', used: 23 }, plan: null };
+  assert.deepEqual(planItems(plan, 0), [{ label: 'free', percentLeft: 54, resetsAt: '2026-12-19T00:00:00Z', note: '27/50' }]);
+  assert.equal(planItems(plan, 1.5)[0].note, '27/50, $1.50');
+  assert.equal(planItems({ free: { limit: 50, used: 80 } }, 0)[0].percentLeft, 0);
+  const both = planItems({ free: { limit: 10, used: 5 }, plan: { limit: 100, used: 10, resets_at: 'R' } }, 0);
+  assert.deepEqual(both.map((i) => [i.label, i.percentLeft]), [['free', 50], ['plan', 90]]);
+  assert.deepEqual(planItems({ free: null, plan: null }, 0), []);
+  assert.equal(spFp('sk-sc-v1-abcdef1234'), 'key …1234');
+  assert.equal(sparrow.identity({}, { key: 'sk-zzzz9999' }), 'key …9999');
+});

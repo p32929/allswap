@@ -10,7 +10,7 @@
 - [ ] HeartCode (`heartcode`) — not needed (user)
 - [x] Clixad (`clixad-pow`)
 - [x] Freebuff (`freebuff`)
-- [ ] SparrowCodes (`sparrowcodes`)
+- [x] SparrowCodes (`sparrowcodes`)
 - [ ] Omi (`omi`)
 - [ ] Neuron (`neuron`)
 - [ ] Kiro (`kiro-cli`)
