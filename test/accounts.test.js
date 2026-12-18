@@ -76,3 +76,16 @@ test('vibe budget parser: percent used becomes percent left, per budget and wind
   assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['vibe', 30], ['api', 99], ['api week', 0]]);
   assert.deepEqual(budgetItems({}), []);
 });
+
+import codebuddy, { creditItems } from '../src/providers/codebuddy.js';
+test('codebuddy: label from the access token email (file copy is masked); credits grouped, active only', () => {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const file = JSON.stringify({ account: { email: 'f****@x.com', uid: 'u' }, auth: { accessToken: `h.${b64({ email: 'fake@x.com' })}.s` } });
+  assert.equal(codebuddy.email(file), 'fake@x.com');
+  assert.equal(codebuddy.email(JSON.stringify({ account: { email: 'f****@x.com' }, auth: {} })), 'f****@x.com');
+  const pkg = (type, size, remain, status, end) => ({ CapacityType: type, CapacitySizePrecise: String(size), CapacityRemainPrecise: String(remain), Status: status, CycleEndTime: end });
+  const items = creditItems({ Accounts: [pkg(4, 100, 50, 0, '2026-12-31 23:59:59'), pkg(1, 30, 15, 0, '2027-01-15 08:00:00'), pkg(1, 30, 0, 0, '2027-01-10 08:00:00'), pkg(1, 30, 0, 3, '2026-12-20 08:00:00')] });
+  assert.deepEqual(items.map((i) => [i.label, i.percentLeft]), [['plan', 50], ['bonus', 25]]); // exhausted (Status 3) ignored
+  assert.equal(items[0].resetsAt, '2026-12-31T15:59:59.000Z'); // Beijing time -> UTC
+  assert.deepEqual(creditItems({ Accounts: [pkg(1, 30, 0, 3, 'x')] }), []);
+});

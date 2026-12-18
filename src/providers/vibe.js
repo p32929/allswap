@@ -10,7 +10,7 @@
 // The id_token lives ~15 min and only a running Vibe refreshes it (aswap does not refresh: refresh
 // tokens are single-use and Vibe has its own cross-process lock), so non-live accounts and an idle Vibe
 // show "sign-in token expired" and fall back to the cached numbers.
-// Process: a python script, so a running session is "python", not "vibe": the running check rarely fires.
+// Process: a python script, so a running session is "python", not "vibe"; found via processMatch.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,6 +58,7 @@ export default {
   name: 'Mistral Vibe',
   loginCmd: ['vibe', '--setup'],
   processName: 'vibe',
+  processMatch: '/vibe(-acp)?( |$)', // a python script: match its command line
   secretKeys: [OIDC.account, KEY.account],
   files: [],
   identity,

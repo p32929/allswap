@@ -7,11 +7,12 @@ import { load, save, slotDir, writeAtomic } from './store.js';
 import agy from './providers/agy.js';
 import codex from './providers/codex.js';
 import copilot from './providers/copilot.js';
+import codebuddy from './providers/codebuddy.js';
 import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
-const providers = { agy, codex, copilot, vibe };
+const providers = { agy, codex, copilot, vibe, codebuddy };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
@@ -93,10 +94,14 @@ function liveOrThrow(p) {
   return live;
 }
 
-// Exact process-name match (pgrep -x), never ourselves.
+// Running processes of a tool: exact process name (pgrep -x) by default; providers whose tool runs
+// under an interpreter (node/python scripts) set `processMatch`, a regex on the full command line
+// (pgrep -f). Never ourselves or our parent.
 const runningPids = (p) => {
-  const r = spawnSync('pgrep', ['-x', p.processName], { encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.split('\n').filter(Boolean).map(Number).filter((n) => n !== process.pid) : [];
+  const r = p.processMatch
+    ? spawnSync('pgrep', ['-f', p.processMatch], { encoding: 'utf8' })
+    : spawnSync('pgrep', ['-x', p.processName], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.split('\n').filter(Boolean).map(Number).filter((n) => n !== process.pid && n !== process.ppid) : [];
 };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -156,12 +161,12 @@ const commands = {
     const ignore = () => {}; // Ctrl+C goes to the login child; we must survive to restore
     process.on('SIGINT', ignore);
     try {
-      console.log(`Running: ${p.loginCmd.join(' ')} (sign in to the new account in your browser)`);
+      console.log(`Running: ${p.loginCmd.join(' ')} ${p.loginNote ?? '(sign in to the new account in your browser)'}`);
       const r = spawnSync(p.loginCmd[0], p.loginCmd.slice(1), { stdio: 'inherit' });
       console.log('\nLogin finished. Saving the new account…');
       fresh = readLive(p);
       if (r.error) failure = r.error.message;
-      else if (r.status !== 0) failure = `login exited with ${r.status ?? r.signal}`;
+      else if (r.status !== 0 && !p.loginIgnoresExit) failure = `login exited with ${r.status ?? r.signal}`;
       else if (!fresh) failure = 'no credential appeared after login';
     } finally { process.off('SIGINT', ignore); }
     if (failure) { // 4. never leave the user logged out

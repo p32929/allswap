@@ -5,7 +5,7 @@
 - [x] GitHub Copilot (`copilot`)
 - [ ] opencode (`opencode`) — skipped for now: not logged in (logins live in opencode.db; revisit if needed)
 - [x] Mistral Vibe (`vibe-acp`)
-- [ ] CodeBuddy (`codebuddy`)
+- [x] CodeBuddy (`codebuddy`)
 - [ ] Kilo Code (`kilo`)
 - [ ] HeartCode (`heartcode`)
 - [ ] Clixad (`clixad-pow`)
