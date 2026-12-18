@@ -146,6 +146,7 @@ const commands = {
   // Fully automatic: back up the live login, make the CLI forget it locally (NOT `logout`,
   // which can revoke the refresh token server-side), run the CLI's own login, save the result.
   async add(p) {
+    console.log('Saving your current login first…');
     const live = saveLive(p); // 1. nothing is lost: save the current login first
     warnIfRunning(p);
     const restore = () => writeLive(p, live ? { secrets: live.raw, files: live.files } : { secrets: {}, files: {} });
@@ -157,6 +158,7 @@ const commands = {
     try {
       console.log(`Running: ${p.loginCmd.join(' ')} (sign in to the new account in your browser)`);
       const r = spawnSync(p.loginCmd[0], p.loginCmd.slice(1), { stdio: 'inherit' });
+      console.log('\nLogin finished. Saving the new account…');
       fresh = readLive(p);
       if (r.error) failure = r.error.message;
       else if (r.status !== 0) failure = `login exited with ${r.status ?? r.signal}`;

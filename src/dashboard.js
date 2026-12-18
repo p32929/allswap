@@ -146,16 +146,22 @@ export async function dashboard(api) {
     let ok = true;
     try { await api.commands.add(g.p); } catch (e) { ok = false; console.log(red(e.message)); }
     console.log(dim('\nPress any key to go back to aswap'));
-    enter();
+    process.stdin.setRawMode(true); process.stdin.resume(); // wait on the normal screen, where the result is visible
     await new Promise((r) => process.stdin.once('keypress', r));
+    enter();
+    loading('Loading accounts…');
     msg = ok ? { ok: true, text: `Added a ${g.p.name} account` } : { ok: false, text: 'Add failed (previous login restored)' };
     reload();
     refreshUsage(g);
   }
 
+  // Shown while reload() reads every tool's login (Keychain lookups take a moment).
+  const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`· ${text}`)}`);
+
   readline.emitKeypressEvents(process.stdin);
-  reload();
   enter();
+  loading('Loading accounts…');
+  reload();
   const onResize = () => draw();
   out.on('resize', onResize);
   refreshUsage();
