@@ -174,3 +174,15 @@ test('sparrowcodes: /v1/plan shape (fake values) -> percent of each limit; key f
   assert.equal(spFp('sk-sc-v1-abcdef1234'), 'key …1234');
   assert.equal(sparrow.identity({}, { key: 'sk-zzzz9999' }), 'key …9999');
 });
+
+import omi, { meItems } from '../src/providers/omi.js';
+test('omi: /api/cli/me shape (fake values) -> percent left per window; label', () => {
+  const me = { email: 'a@b.c', wallet: { planName: 'Omi CLI Free', usage: { fiveHour: { percentUsed: 0, resetsAt: null }, week: { percentUsed: 100, resetsAt: 1797674748597 } } } };
+  assert.deepEqual(meItems(me), [{ label: '5h', percentLeft: 100, resetsAt: null }, { label: 'week', percentLeft: 0, resetsAt: '2026-12-19T10:05:48.597Z' }]);
+  assert.equal(meItems({ wallet: { usage: { week: { percentUsed: 33.4, resetsAt: null } } } })[0].percentLeft, 67);
+  assert.throws(() => meItems({}));
+  assert.throws(() => meItems({ wallet: { usage: {} } }));
+  assert.equal(omi.email(JSON.stringify({ token: 'tok-abcdWXYZ', email: 'me@x.y' })), 'me@x.y');
+  assert.equal(omi.email(JSON.stringify({ token: 'tok-abcdWXYZ' })), 'omi …WXYZ');
+  assert.throws(() => omi.email('{}'));
+});

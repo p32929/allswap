@@ -12,11 +12,12 @@ import kilo from './providers/kilo.js';
 import clixad from './providers/clixad.js';
 import freebuff from './providers/freebuff.js';
 import sparrowcodes from './providers/sparrowcodes.js';
+import omi from './providers/omi.js';
 import vibe from './providers/vibe.js';
 import { dashboard } from './dashboard.js';
 import * as use from './usage.js';
 
-const providers = { agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes };
+const providers = { agy, codex, copilot, vibe, codebuddy, kilo, clixad, freebuff, sparrowcodes, omi };
 const BACKUP = 'aswap';
 const USAGE = `usage: aswap            open the dashboard (needs a terminal)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 

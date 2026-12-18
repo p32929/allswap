@@ -11,7 +11,7 @@
 - [x] Clixad (`clixad-pow`)
 - [x] Freebuff (`freebuff`)
 - [x] SparrowCodes (`sparrowcodes`)
-- [ ] Omi (`omi`)
+- [x] Omi (`omi`)
 - [ ] Neuron (`neuron`)
 - [ ] Kiro (`kiro-cli`)
 - [ ] Cursor (`cursor-agent`)
