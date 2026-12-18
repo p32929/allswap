@@ -16,4 +16,3 @@
 - [x] Kiro (`kiro-cli`) (token refresh untested)
 - [x] Cursor (`cursor-agent`) (untested with a real login)
 - [x] OB-1 (`ob1`) (untested with a real login)
-- [ ] CCode (`ccode`)
