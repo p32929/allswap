@@ -1,10 +1,10 @@
 {
   "name": "aswap",
   "version": "0.1.0",
-  "description": "Multi-account switcher for AI coding CLIs (agy first)",
+  "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS)",
   "type": "module",
   "bin": { "aswap": "bin/aswap.js" },
   "scripts": { "test": "node --test test/" },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22.5" },
   "license": "MIT"
 }
