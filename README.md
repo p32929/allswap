@@ -1,5 +1,7 @@
 # allswap
 
+[![npm](https://img.shields.io/npm/v/allswap)](https://www.npmjs.com/package/allswap) [![tests](https://github.com/p32929/allswap/actions/workflows/test.yml/badge.svg)](https://github.com/p32929/allswap/actions/workflows/test.yml)
+
 **All swap: one account switcher and usage dashboard for all the popular AI coding CLIs.**
 
 ![allswap dashboard](https://raw.githubusercontent.com/p32929/allswap/main/docs/screenshots/dashboard.png)
