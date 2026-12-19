@@ -42,3 +42,9 @@ export function save(cli, data) {
   if (process.platform !== 'win32') fs.chmodSync(ROOT, 0o700);
   writeAtomic(path.join(cliDir(cli), 'accounts.json'), JSON.stringify(data, null, 2) + '\n');
 }
+
+// The last switch per tool ({ from, to, at }), shown in the dashboard until the next switch.
+export function readLastSwitch(cli) {
+  try { return JSON.parse(fs.readFileSync(path.join(cliDir(cli), 'last-switch.json'), 'utf8')); } catch { return null; }
+}
+export const writeLastSwitch = (cli, v) => writeAtomic(path.join(cliDir(cli), 'last-switch.json'), JSON.stringify(v) + '\n');

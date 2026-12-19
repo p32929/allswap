@@ -5,7 +5,7 @@ import * as kc from './keychain.js';
 import * as secrets from './secrets.js';
 import * as procs from './procs.js';
 import * as acc from './accounts.js';
-import { load, save, slotDir, cliDir, writeAtomic } from './store.js';
+import { load, save, slotDir, cliDir, writeAtomic, writeLastSwitch } from './store.js';
 import claude from './providers/claude.js';
 import agy from './providers/agy.js';
 import codex from './providers/codex.js';
@@ -317,6 +317,8 @@ const commands = {
       throw new Error(`switch failed, previous login restored: ${e.message}`);
     }
     save(p.id, { ...data, active: target.number });
+    const from = before && activeSlot(data, before.email);
+    if (from && from.number !== target.number) writeLastSwitch(p.id, { from: from.number, to: target.number, at: Date.now() });
     console.log(`Switched to slot ${target.number}: ${target.email}`);
   },
 

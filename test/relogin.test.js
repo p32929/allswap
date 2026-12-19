@@ -67,3 +67,16 @@ test('a signed-out (unusable) live login never overwrites the good saved copy', 
   await quiet(() => commands.switch(q, 'a@x'));
   assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).token, 'good-a');
 });
+
+test('a switch records from → to for the dashboard arrow; staying put does not', async () => {
+  const { readLastSwitch } = await import('../src/store.js');
+  const f = path.join(dir, 'auth3.json');
+  const q = { id: 'fake3', name: 'Fake3', files: [f], email: (t) => JSON.parse(t).email, processName: 'no-such-process-aswap' };
+  const put = (email) => fs.writeFileSync(f, JSON.stringify({ email, token: 't-' + email }));
+  put('a@x'); await quiet(() => commands.list(q));
+  put('b@x'); await quiet(() => commands.list(q)); // b@x live (slot 2)
+  await quiet(() => commands.switch(q, 'a@x'));
+  assert.deepEqual((({ from, to }) => ({ from, to }))(readLastSwitch('fake3')), { from: 2, to: 1 });
+  await quiet(() => commands.switch(q, 'a@x')); // already on it: the arrow stays as it was
+  assert.deepEqual((({ from, to }) => ({ from, to }))(readLastSwitch('fake3')), { from: 2, to: 1 });
+});

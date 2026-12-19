@@ -5,6 +5,7 @@ import * as use from './usage.js';
 import * as auto from './auto.js';
 import { notify } from './notify.js';
 import * as upd from './update.js';
+import { readLastSwitch } from './store.js';
 import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
@@ -115,7 +116,7 @@ export async function dashboard(api) {
       const email = live?.email?.toLowerCase();
       let slots = [], note = null;
       try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
-      return { p, slots, note, isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+      return { p, slots, note, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel];
     rows = buildRows(groups);
@@ -200,13 +201,30 @@ export async function dashboard(api) {
       const tools = [...new Set(rs.map((r) => r.g.p.name))], n = rs.filter((r) => r.kind === 'account').length;
       return fit(`   ${yellow(arrow)} ${dim(`${where}: ${tools.join(', ')}${n ? ` · ${n} account${n === 1 ? '' : 's'}` : ''}`)}`, W);
     };
+    // The last switch of each tool, drawn in the margin until the next one: ╭─ on the account it left,
+    // ╰▶ on the account it went to (╭▶ / ╰─ when it went upwards), │ on the rows in between.
+    const slotRow = (g, n) => rows.findIndex((r) => r.kind === 'account' && r.g === g && r.s.number === n);
+    const switchMark = (i, j) => {
+      const ls = rows[i].g.last;
+      if (!ls || rows[i].kind !== 'account') return '  ';
+      const fi = slotRow(rows[i].g, ls.from), ti = slotRow(rows[i].g, ls.to);
+      if (fi < 0 || ti < 0 || fi === ti) return '  ';
+      const lo = Math.min(fi, ti), hi = Math.max(fi, ti);
+      if (i < lo || i > hi) return '  ';
+      if (j > 0) return i < hi ? '│ ' : '  ';
+      if (i === fi) return fi < ti ? '╭─' : '╰─';
+      if (i === ti) return fi < ti ? '╰▶' : '╭▶';
+      return '│ ';
+    };
     if (up) lines.push(hidden(rows.slice(0, top), '↑', 'above'));
     for (let i = top; i < end; i++) {
       const isSel = i === sel;
       rowLines[i].forEach((l, j) => {
         if (rows[i].kind === 'add') l = `   ${dim(`no accounts · ${isSel ? cyan('a') : 'a'} to add${rows[i].g.note ? `  ${rows[i].g.note}` : ''}`)}`;
         l = fit(l, W - 1) + ' ';
-        lines.push(isSel && j === 0 ? ` ${cyan('❯')}${l.slice(2)}` : l); // rows start with 3 spaces; the pointer takes the 2nd
+        if (rows[i].kind === 'group') { lines.push(l); return; }
+        // rows start with 3 spaces: column 1 = the selection pointer, columns 2-3 = the last-switch arrow
+        lines.push((isSel && j === 0 ? cyan('❯') : ' ') + yellow(switchMark(i, j)) + l.slice(3));
       });
     }
     lines.length = Math.min(lines.length, 1 + (up ? 1 : 0) + fitH);
