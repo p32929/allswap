@@ -38,7 +38,7 @@ aswap
 | `u` | update aswap (shown when a new version is out) |
 | `q` | quit |
 
-Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
+The dashboard refreshes everyone's usage every 7 minutes (the header shows when it last checked). Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
 
 ## Auto mode
 

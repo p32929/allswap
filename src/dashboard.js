@@ -104,7 +104,7 @@ export async function dashboard(api) {
   const out = process.stdout;
   let groups = [], rows = [], sel = 0, top = 0, wheeled = false, msg = null, ask = null, pending = 0, quitting = false;
   const fetches = new Set();
-  let autoTimer = null, ticking = false, update = upd.available();
+  let autoTimer = null, ticking = false, update = upd.available(), checkedAt = null;
   const abort = new AbortController();
 
   function reload() { // accounts, live login and running processes for every tool
@@ -128,7 +128,7 @@ export async function dashboard(api) {
       if (!g.p.usage || !g.slots.length || (only && g.p.id !== only.p.id)) continue;
       pending++;
       const f = use.fetchAll(g.p, g.slots, { ...api.usageCtx(g.p), cache: g.cache, signal: abort.signal, onResult: draw })
-        .catch(() => {}).finally(() => { pending--; fetches.delete(f); draw(); });
+        .catch(() => {}).finally(() => { pending--; fetches.delete(f); if (!pending) checkedAt = Date.now(); draw(); });
       fetches.add(f);
     }
     draw();
@@ -146,7 +146,8 @@ export async function dashboard(api) {
     const on = auto.readSettings().auto;
     // header: name + version left; what the numbers mean and auto on/off right
     const tag = terminal ? green('auto on (terminal)') : on ? green(bold('auto on')) : dim('auto off');
-    const right = `${update ? `${yellow(`update ${update} · u`)}  ` : ''}${dim(showUsed ? '% used' : '% left')}  ${tag}${pending ? dim(' ⟳') : ''}`;
+    const checked = pending ? dim('checking…') : checkedAt ? dim(`checked ${use.ageText(checkedAt)}`) : '';
+    const right = `${update ? `${yellow(`update ${update} · u`)}  ` : ''}${checked ? `${checked}  ` : ''}${dim(showUsed ? '% used' : '% left')}  ${tag}`;
     const lft = ` ${bold('aswap')} ${dim(`v${upd.installed()}`)}`;
     const head = visLen(lft) + visLen(right) + 2 <= W ? fit(lft, W - visLen(right) - 1) + right + ' ' : null;
     lines.push(head ?? fit(lft, W));
@@ -241,7 +242,9 @@ export async function dashboard(api) {
       await Promise.allSettled([...fetches]); // never refresh the same tokens twice at once
       const events = await auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine });
       for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
-      if (events.length && !quitting) { reload(); draw(); }
+      for (const g of groups) g.cache = use.loadCache(g.p.id); // the check fetched fresh usage: show it
+      checkedAt = Date.now();
+      if (!quitting) { reload(); draw(); }
     } catch {} finally { ticking = false; }
   }
   const autoStart = () => { autoTimer ??= setInterval(autoTick, auto.INTERVAL_MS); autoTick(); };
@@ -307,6 +310,8 @@ export async function dashboard(api) {
   refreshUsage();
   upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
   if (auto.readSettings().auto && !auto.lockHolder()) autoStart();
+  const refreshTimer = setInterval(() => { if (!autoTimer && !busy) refreshUsage(); }, auto.INTERVAL_MS); // auto on: autoTick refreshes
+  const ageTimer = setInterval(() => { if (!busy) draw(); }, 60e3);
 
   let busy = false;
   await new Promise((resolve) => {
@@ -351,6 +356,7 @@ export async function dashboard(api) {
   out.off('resize', onResize);
   process.stdin.off('data', onData);
   autoStop();
+  clearInterval(refreshTimer); clearInterval(ageTimer);
   leave();
   abort.abort();
   await Promise.allSettled([...fetches]); // let any token refresh finish writing to disk
