@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>aswap — showing an account switch</title>
+<style>
+  :root { --bg:#0d1117; --fg:#c9d1d9; --dim:#6e7681; --line:#30363d; --g:#3fb950; --r:#f85149; --y:#d29922; --c:#39c5cf; }
+  body { margin:0; padding:32px; background:#161b22; color:#e6edf3; font:15px/1.5 -apple-system, system-ui, sans-serif; }
+  h1 { margin:0 0 4px; } p.lead { color:#8b949e; margin:0 0 32px; max-width:900px; }
+  section { margin-bottom:48px; } h2 { margin:0 0 4px; font-size:19px; } h2 b.k { color:var(--g); }
+  .why { color:#8b949e; margin:0 0 12px; max-width:900px; }
+  .term { background:var(--bg); border:1px solid var(--line); border-radius:10px; overflow:hidden; width:920px; box-shadow:0 10px 30px #0008; }
+  .bar { background:#21262d; padding:6px 12px; } .bar i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; }
+  pre { margin:0; padding:10px 14px; font:13px/1.6 "SF Mono", Menlo, Consolas, monospace; color:var(--fg); }
+  .d { color:var(--dim); } .g { color:var(--g); } .r { color:var(--r); } .y { color:var(--y); } .c { color:var(--c); } b { color:#fff; }
+  .hl { background:#1f6feb33; }
+  @keyframes flash { 0%,100% { background:transparent; } 15%,45% { background:#3fb95040; } }
+  .flash { animation: flash 2.4s ease-in-out infinite; }
+  @keyframes fade { 0%,30% { opacity:1; } 100% { opacity:.25; } }
+  .fade { animation: fade 2.4s ease-in-out infinite alternate; }
+</style>
+</head>
+<body>
+<h1>aswap: showing an account switch</h1>
+<p class="lead">The same moment in each example: auto mode just moved <b>Claude Code</b> from <b>alice</b> to <b>bob</b> because alice reached 95% used. The marks stay for a while (e.g. 10 minutes) and then disappear. Pick one, or combine them (e.g. A + E).</p>
+<div id="out"></div>
+<script>
+const G = (n) => `<span class="g">${'█'.repeat(n)}</span>`, R = (n) => `<span class="r">${'█'.repeat(n)}</span>`;
+const bar = (used) => R(Math.round(used / 10)) + G(10 - Math.round(used / 10));
+const pct = (u) => `<span class="${u >= 80 ? 'r' : u >= 50 ? 'y' : 'g'}">${String(u).padStart(3)}%</span>`;
+const head = ` <b>aswap</b> <span class="d">v0.3.1</span>                                              <span class="d">next check</span> <span class="c">6:41</span>  <span class="d">% used</span>  <span class="g"><b>auto on</b></span>`;
+const tool = ` <span class="c"><b>Claude Code</b></span>                <span class="d">5h                    week</span>`;
+const foot = `<span class="d">────────────────────────────────────────────────────────────────────────────────────────────────────────</span>\n <span class="c">↑↓</span> <span class="d">move</span>  <span class="c">⏎</span> <span class="d">switch</span>  <span class="c">a</span> <span class="d">add</span>  <span class="c">l</span> <span class="d">relogin</span>  <span class="c">d</span> <span class="d">remove</span>  <span class="c">r</span> <span class="d">refresh</span>  <span class="c">p</span> <span class="d">used/left</span>  <span class="c">t</span> <span class="d">auto</span>  <span class="c">q</span> <span class="d">quit</span>`;
+const alice = `${bar(95)} ${pct(95)} <span class="d">↻2h</span>  ${bar(40)} ${pct(40)} <span class="d">↻5d</span>`;
+const bob = `${bar(10)} ${pct(10)} <span class="d">↻4h</span>  ${bar(22)} ${pct(22)} <span class="d">↻5d</span>`;
+const codex = `\n <span class="c"><b>Codex</b></span>                      <span class="d">week</span>\n   <span class="g">●</span> <b>carol@example.com</b>      ${bar(30)} ${pct(30)} <span class="d">↻3d</span>\n   <span class="d">○</span> dave@example.com       ${bar(0)} ${pct(0)} <span class="d">↻6d</span>`;
+const term = (body, footer = foot) => `<div class="term"><div class="bar"><i style="background:#f85149"></i><i style="background:#d29922"></i><i style="background:#3fb950"></i></div><pre>${head}\n${tool}\n${body}${codex}\n\n${footer}</pre></div>`;
+
+const S = [
+  ['A', 'Tags on both rows', '(recommended)',
+   'The old account gets a dim "was" tag, the new one a green "← now" tag with how long ago. Clear, and it takes no extra lines.',
+   term(`   <span class="d">○</span> alice@example.com      ${alice}  <span class="d">was · 2m ago</span>\n   <span class="g">●</span> <b>bob@example.com</b>        ${bob}  <span class="g">← now · 2m ago</span>`)],
+  ['B', 'Arrow in the margin', '',
+   'A small arrow in the left margin joins the two rows: where it left from, where it went. Visual, with no words on the row.',
+   term(` <span class="y">╭─</span><span class="d">○</span> alice@example.com      ${alice}\n <span class="y">╰▶</span><span class="g">●</span> <b>bob@example.com</b>        ${bob}`)],
+  ['C', 'Flash, then a faded "ghost" dot', '',
+   'The new row flashes green for a few seconds when the switch happens; the old row keeps a faded ◍ instead of ○ so you can still tell it was the active one.',
+   term(`   <span class="d fade">◍</span> alice@example.com      ${alice}\n<span class="flash">   <span class="g">●</span> <b>bob@example.com</b>        ${bob}       </span>`)],
+  ['D', 'In the tool heading', '',
+   'The rows stay untouched; the tool\'s heading line says what happened. Compact, and it reads like a sentence.',
+   term(`   <span class="d">○</span> alice@example.com      ${alice}\n   <span class="g">●</span> <b>bob@example.com</b>        ${bob}`).replace(tool, ` <span class="c"><b>Claude Code</b></span>  <span class="y">alice → bob · 2m ago</span>  <span class="d">5h                    week</span>`)],
+  ['E', 'Status line at the bottom', '',
+   'The last automatic switch is written above the key hints (also in the desktop notification). Works well together with A, B or C.',
+   term(`   <span class="d">○</span> alice@example.com      ${alice}\n   <span class="g">●</span> <b>bob@example.com</b>        ${bob}`,
+     `<span class="d">────────────────────────────────────────────────────────────────────────────────────────────────────────</span>\n <span class="y">⇄</span> <b>Claude Code</b>: alice@example.com <span class="d">→</span> <b>bob@example.com</b>  <span class="d">· auto, alice at 95% · 2m ago</span>\n <span class="c">↑↓</span> <span class="d">move</span>  <span class="c">⏎</span> <span class="d">switch</span>  <span class="c">a</span> <span class="d">add</span>  <span class="c">l</span> <span class="d">relogin</span>  <span class="c">d</span> <span class="d">remove</span>  <span class="c">r</span> <span class="d">refresh</span>  <span class="c">p</span> <span class="d">used/left</span>  <span class="c">t</span> <span class="d">auto</span>  <span class="c">q</span> <span class="d">quit</span>`)],
+];
+document.getElementById('out').innerHTML = S.map(([k, t, rec, why, html]) => `<section><h2><b class="k">${k}</b> · ${t} <span style="color:#8b949e;font-weight:normal">${rec}</span></h2><p class="why">${why}</p>${html}</section>`).join('');
+</script>
+</body>
+</html>
