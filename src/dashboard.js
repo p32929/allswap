@@ -47,37 +47,35 @@ export function step(rows, i, d) {
   return i;
 }
 
-// Every limit of every account, in fixed columns per tool: an account without a limit (e.g. no 5h
-// window) leaves that column blank, so the same limits line up. Each cell has its own reset time.
+// What the percentages show: 'used' (default) or 'left'. Toggled with p, saved in settings.json.
+let showUsed = true;
+export const setShowUsed = (v) => { showUsed = !!v; };
+
+// A table per tool: one column per limit (5h, week, fable, …) with its label in the tool's heading row,
+// one row per account; a limit an account doesn't have shows "–" in its own column.
 export function groupColumns(entries) {
   const cols = [];
   for (const e of entries) for (const i of e?.items ?? []) if (!cols.includes(i.label)) cols.push(i.label);
   return cols;
 }
-// What the percentages show: 'used' (default) or 'left'. Toggled with p, saved in settings.json.
-let showUsed = false;
-export const setShowUsed = (v) => { showUsed = !!v; };
-function cellText(i, labelW, barW, compact) {
-  if (!i) return '';
-  const label = dim(i.label.padEnd(labelW));
-  if (!use.hasPercent(i)) return `${label} ${(i.ok === false ? red : green)(i.text)}`;
+function cellText(i, barW, notes) { // the value only: the label is the column heading
+  if (!i) return dim('–');
+  if (!use.hasPercent(i)) return (i.ok === false ? red : green)(i.text);
   const reset = i.resetsAt && use.resetIn(i.resetsAt);
   const n = `${showUsed ? 100 - i.percentLeft : i.percentLeft}%`.padStart(4);
-  return `${label} ${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(n)}${!compact && i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
+  return `${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(n)}${notes && i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
 }
-// Lays out one tool's usage cells for the available width. Tries to keep every limit on one line
-// (full cells, then shorter bars, then compact cells without the "used/left" word and notes); when even
-// compact cells don't fit, they wrap onto more lines, so no limit is ever hidden.
+// Table if the columns fit (full bars + notes, then shorter bars, then without notes); otherwise
+// "stacked": each limit on its own line under the account (label, bar, %, reset), still in aligned columns.
 export function layoutGroup(entries, avail) {
   const cols = groupColumns(entries);
-  const labelW = 0; // labels are not padded: no gaps after short ones
-  const widthsFor = (barW, compact) => cols.map((c) => Math.max(0, ...entries.map((e) => visLen(cellText(e?.items?.find((i) => i.label === c), labelW, barW, compact)))));
-  for (const [barW, compact] of [[10, false], [6, false], [4, false], [6, true], [4, true]]) {
-    const widths = widthsFor(barW, compact);
-    if (widths.reduce((t, w) => t + w, 0) + 2 * Math.max(0, widths.length - 1) <= avail - 4) return { cols, labelW, barW, compact, widths, perLine: cols.length || 1, avail };
+  const item = (e, c) => e?.items?.find((i) => i.label === c);
+  for (const [barW, notes] of [[10, true], [8, true], [6, true], [6, false], [4, false]]) {
+    const widths = cols.map((c) => Math.max(c.length, ...entries.map((e) => visLen(cellText(item(e, c), barW, notes)))));
+    if (widths.reduce((t, w) => t + w, 0) + 2 * Math.max(0, widths.length - 1) <= avail) return { cols, barW, notes, widths, avail, table: true };
   }
-  const widths = widthsFor(4, true), cw = Math.max(1, ...widths); // wrap: same width per cell so columns line up
-  return { cols, labelW, barW: 4, compact: true, widths: cols.map(() => cw), perLine: Math.max(1, Math.floor((avail + 2) / (cw + 2))), avail, wrap: true };
+  const labelW = Math.max(0, ...cols.map((c) => c.length));
+  return { cols, barW: 6, notes: true, labelW, avail, table: false };
 }
 
 // A login the tool's server rejects (refresh failed or revoked): only signing in again fixes it.
@@ -90,14 +88,11 @@ function usageCell(g, s, pending, L) { // -> lines (the first goes next to the e
   if (deadLogin(e.error)) return [DEAD]; // old numbers of a dead login would only mislead
   if (!e.items) return [dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`)];
   if (!e.items.length) return [dim('no limits reported')];
-  // one line: every limit in its own aligned column. Wrapped: only the limits this account has, in order.
-  const present = L.cols.map((c, k) => [e.items.find((i) => i.label === c), L.widths[k]]).filter(([i]) => i); // packed from the left: no gap for a limit this account doesn't have
-  const cells = present.map(([i, w]) => fit(cellText(i, L.labelW, L.barW, L.compact), w));
-  const out = [];
-  for (let k = 0; k < cells.length; k += L.perLine) out.push(cells.slice(k, k + L.perLine).join('  ').trimEnd());
-  if (!out.length) out.push('');
-  const old = Date.now() - e.at > use.STALE_MS || e.error;
-  const age = use.ageText(e.at);
+  const item = (c) => e.items.find((i) => i.label === c);
+  const out = L.table
+    ? [L.cols.map((c, k) => fit(cellText(item(c), L.barW, L.notes), L.widths[k])).join('  ').trimEnd()]
+    : L.cols.filter(item).map((c) => `${dim(c.padEnd(L.labelW))}  ${cellText(item(c), L.barW, L.notes)}`);
+  const age = use.ageText(e.at), old = Date.now() - e.at > use.STALE_MS || e.error;
   const tail = old && age !== 'just now' ? dim(`· ${age.replace(' ago', '')} old`) : '';
   if (tail && visLen(out.at(-1)) + 2 + visLen(tail) <= L.avail) out[out.length - 1] += `  ${tail}`; // only when there's room
   return out;
@@ -164,17 +159,21 @@ export async function dashboard(api) {
     // every row as its lines (an account can take several when its limits wrap)
     const rowLines = rows.map((r) => {
       if (r.kind === 'group') {
-        return [` ${cyan(bold(r.g.p.name))}${r.g.pids.length ? yellow(' ● running') : ''}`];
+        const name = ` ${cyan(bold(r.g.p.name))}${r.g.pids.length ? yellow(' ● running') : ''}`;
+        r.g.layout ??= layoutGroup(r.g.slots.map((x) => r.g.cache[x.number]), narrow ? W - 7 : W - 5 - emailW);
+        if (narrow && r.g.layout.table) r.g.layout = { ...r.g.layout, table: false, labelW: Math.max(0, ...r.g.layout.cols.map((c) => c.length)) }; // very narrow: one labelled line per limit
+        const L = r.g.layout;
+        if (!L.table || narrow || !L.cols.length || !r.g.slots.length) return [name];
+        return [fit(name, 4 + emailW) + ' ' + L.cols.map((c, k) => dim(c.padEnd(L.widths[k]))).join('  ')];
       }
       if (r.kind === 'add') return [`   no accounts · a to add${r.g.note ? `  ${r.g.note}` : ''}`];
       const live = r.g.isLive(r.s);
       const name = live ? bold(r.s.email) : r.s.email;
       const dot = live ? green('●') : dim('○');
       r.g.layout ??= layoutGroup(r.g.slots.map((x) => r.g.cache[x.number]), narrow ? W - 7 : W - 5 - emailW);
-      if (narrow) r.g.layout.wrap = true; // limits sit under the email: no empty aligned columns
       const cells = usageCell(r.g, r.s, pending > 0, r.g.layout);
-      if (narrow) return [`   ${dot} ${name}`, ...cells.map((c) => `       ${c}`)];
-      return cells.map((c, j) => (j ? ' '.repeat(5 + emailW) : `   ${dot} ${fit(name, emailW)}`) + c);
+      if (narrow || (!r.g.layout.table && cells.length > 1)) return [`   ${dot} ${name}`, ...cells.map((c) => `       ${c}`)];
+      return cells.map((c, j) => (j ? ' '.repeat(5 + emailW) : `   ${dot} ${fit(name, emailW - 1)} `) + c);
     });
     const span = (a, b) => rowLines.slice(a, b + 1).reduce((n, l) => n + l.length, 0); // lines of rows a..b
     const footer = ask || msg ? 1 : hintLines.length; // a message replaces the key hints until the next key
