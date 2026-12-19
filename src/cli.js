@@ -84,6 +84,7 @@ function forget(p) {
 
 // Slot backup: one Keychain item per login item ("<cli>:<n>:<account>"), files under slots/<n>/.
 function saveSlot(p, n, cred) {
+  if (p.usable && !p.usable(cred)) return false; // e.g. a signed-out (blanked) login: keep the good saved copy
   for (const a of items(p)) {
     if (a in cred.secrets) secrets.set(p.id, n, a, cred.secrets[a]);
     else secrets.del(p.id, n, a);

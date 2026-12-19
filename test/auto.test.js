@@ -90,3 +90,10 @@ test('notifyCommand: per platform, message never reaches a shell', () => {
   assert.ok(!Buffer.from(win.args.at(-1), 'base64').toString('utf16le').includes('$(bad)'));
   assert.equal(notifyCommand('x', 'freebsd'), null);
 });
+
+test('a dead login is never a target and is left like a full account', async () => {
+  const { summarize } = await import('../src/auto.js');
+  const d = summarize(2, { at: Date.now(), error: 'signed out (Claude Code cleared this login), sign in again', items: [{ label: 'week', percentLeft: 90 }] });
+  assert.equal(d.used, 100);
+  assert.equal(d.unknown, false);
+});

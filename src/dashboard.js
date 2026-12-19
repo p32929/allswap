@@ -81,13 +81,14 @@ export function layoutGroup(entries, avail) {
 }
 
 // A login the tool's server rejects (refresh failed or revoked): only signing in again fixes it.
-export const deadLogin = (err) => /login rejected|sign in again|HTTP 401/i.test(String(err ?? ''));
+export const deadLogin = use.isDead;
 const DEAD = red('login expired · press l to sign in again');
 function usageCell(g, s, pending, L) { // -> lines (the first goes next to the email)
   if (!g.p.usage) return [dim('usage n/a')];
   const e = g.cache[s.number];
   if (!e) return [dim(pending ? 'checking…' : 'usage ?')];
-  if (!e.items) return [deadLogin(e.error) ? DEAD : dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`)];
+  if (deadLogin(e.error)) return [DEAD]; // old numbers of a dead login would only mislead
+  if (!e.items) return [dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`)];
   if (!e.items.length) return [dim('no limits reported')];
   // one line: every limit in its own aligned column. Wrapped: only the limits this account has, in order.
   const present = L.cols.map((c, k) => [e.items.find((i) => i.label === c), L.widths[k]]).filter(([i]) => !L.wrap || i);

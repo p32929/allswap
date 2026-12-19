@@ -220,6 +220,8 @@ export default {
   name: 'Claude Code',
   processName: 'claude',
   secretKeys: ['credentials'],
+  // A login Claude Code has cleared (it blanks both tokens when a refresh fails) must never replace a good saved copy.
+  usable: (cred) => !!oauthOf(cred?.secrets?.credentials)?.refreshToken,
   files: [],
   identity: (files) => (files.oauthAccount ? emailOf(files.oauthAccount) : null),
   signIn,
@@ -236,6 +238,7 @@ export default {
   },
   async usage(cred, { signal, persist, critical, running }) {
     let creds = cred.secrets.credentials, o = oauthOf(creds);
+    if (o && !o.accessToken && !o.refreshToken) throw new Error('signed out (Claude Code cleared this login), sign in again');
     if (!o?.accessToken) throw new Error('no subscription login (API key?)');
     if (Number(o.expiresAt) < Date.now() + 5 * 60e3) {
       if (!o.refreshToken) throw new Error('login expired, sign in again');

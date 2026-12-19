@@ -53,3 +53,17 @@ test('dead logins are recognised (only those need signing in again)', async () =
   for (const e of ['login rejected, sign in again', 'HTTP 401 from usage', 'login expired, sign in again']) assert.ok(deadLogin(e), e);
   for (const e of ['timed out', 'sign-in token expired (open vibe once)', 'token expired; Claude Code refreshes it when you use it', undefined]) assert.ok(!deadLogin(e), String(e));
 });
+
+test('a signed-out (unusable) live login never overwrites the good saved copy', async () => {
+  const f = path.join(dir, 'auth2.json');
+  const q = { id: 'fake2', name: 'Fake2', files: [f], email: (t) => JSON.parse(t).email, processName: 'no-such-process-aswap',
+    usable: (c) => !Buffer.from(c.files[f], 'base64').toString('utf8').includes('"token":""') };
+  const put = (email, token) => fs.writeFileSync(f, JSON.stringify({ email, token }));
+  put('a@x', 'good-a'); await quiet(() => commands.list(q)); // adopt a@x
+  put('b@x', 'good-b'); await quiet(() => commands.list(q)); // adopt b@x (now live)
+  await quiet(() => commands.switch(q, 'a@x'));
+  put('a@x', ''); // the tool signs a@x out (blanks its token)
+  await quiet(() => commands.switch(q, 'b@x')); // switching away must not save the blank login into a@x's slot
+  await quiet(() => commands.switch(q, 'a@x'));
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).token, 'good-a');
+});

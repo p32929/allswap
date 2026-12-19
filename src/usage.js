@@ -41,8 +41,12 @@ export const ageText = (at, now = Date.now()) => {
 };
 
 // One display string for a slot. entry = cache entry or undefined; pending = a fetch is in flight.
+// A login the tool's server rejects or the tool has cleared: only signing in again fixes it.
+export const isDead = (err) => /login rejected|sign in again|HTTP 401|signed out/i.test(String(err ?? ''));
+
 export function formatEntry(entry, pending, now = Date.now()) {
   if (!entry) return pending ? 'checking usage…' : 'usage: ?';
+  if (isDead(entry.error)) return `login expired: ${entry.error}`; // old numbers would mislead
   if (entry.items) {
     const old = now - entry.at > STALE_MS || entry.error;
     return formatItems(entry.items, now) + (old ? ` (old, ${ageText(entry.at, now)})` : '') + (pending ? ' ⟳' : '');

@@ -67,6 +67,7 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
 // ── usage cache entry -> decide() account ──
 export function summarize(slot, entry) {
   const pct = (entry?.items ?? []).filter(use.hasPercent);
+  if (use.isDead(entry?.error)) return { slot, used: 100, resetAt: null, unknown: false, dead: true }; // never switch to a dead login; leave it if current
   if (!entry || entry.error || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };
   const worst = pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
   const t = worst.resetsAt ? Date.parse(worst.resetsAt) : NaN;
