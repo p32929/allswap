@@ -29,6 +29,7 @@ aswap
 | `↑` `↓` | move |
 | `enter` | switch to the selected account |
 | `a` | add an account (runs the tool's own login, then saves it) |
+| `l` | sign in again to the selected account (when its login has expired) |
 | `d` | remove a saved account |
 | `t` | turn auto mode on / off |
 | `r` | refresh usage |
@@ -64,6 +65,7 @@ aswap <tool> list                # saved accounts (* = active)
 aswap <tool> status              # who is logged in
 aswap <tool> usage [--json]      # usage of every account
 aswap <tool> switch <n|email>    # switch account
+aswap <tool> relogin <n|email>   # sign in again to an expired account
 aswap <tool> remove <n|email>    # forget a saved account
 ```
 

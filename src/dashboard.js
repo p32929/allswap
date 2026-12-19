@@ -75,15 +75,19 @@ export function layoutGroup(entries, avail) {
     if (n === cols.length || barW === 4) return { cols, labelW, barW, widths, shown: Math.max(1, n) };
   }
 }
+// A login the tool's server rejects (refresh failed or revoked): only signing in again fixes it.
+export const deadLogin = (err) => /login rejected|sign in again|HTTP 401/i.test(String(err ?? ''));
+const DEAD = red('login expired · press l to sign in again');
 function usageCell(g, s, pending, L) {
   if (!g.p.usage) return dim('usage n/a');
   const e = g.cache[s.number];
   if (!e) return dim(pending ? 'checking…' : 'usage ?');
-  if (!e.items) return dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`);
+  if (!e.items) return deadLogin(e.error) ? DEAD : dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`);
   if (!e.items.length) return dim('no limits reported');
   const cells = L.cols.slice(0, L.shown).map((c, k) => fit(cellText(e.items.find((i) => i.label === c), L.labelW, L.barW), L.widths[k]));
   const hidden = L.cols.slice(L.shown).filter((c) => e.items.some((i) => i.label === c)).length;
   const old = Date.now() - e.at > use.STALE_MS || e.error;
+  if (deadLogin(e.error)) return cells.join('   ').trimEnd() + `   ${DEAD}`;
   return cells.join('   ').trimEnd() + (hidden ? dim(`   +${hidden} more`) : '') + (old ? dim(` (old, ${use.ageText(e.at)})`) : '') + (pending ? dim(' ⟳') : '');
 }
 
@@ -176,7 +180,7 @@ export async function dashboard(api) {
     const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
     lines.push(fit(m, W));
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('d', 'remove'), k('r', 'refresh'), k('p', showUsed ? '% left' : '% used'), k('t', auto.readSettings().auto ? 'auto off' : 'auto on'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
+    lines.push(fit(` ${[k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('l', 'sign in again'), k('d', 'remove'), k('r', 'refresh'), k('p', showUsed ? '% left' : '% used'), k('t', auto.readSettings().auto ? 'auto off' : 'auto on'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')].join('  ')}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
@@ -216,17 +220,18 @@ export async function dashboard(api) {
   }
 
   // Adding needs the real terminal (the CLI's own login runs in it).
-  async function add(g) {
+  async function add(g, again) { // again = a saved account to sign in to again
     leave();
-    console.log(`\n${bold(`Add a ${g.p.name} account`)}\n`);
+    console.log(`\n${bold(again ? `Sign in again: ${again.email} (${g.p.name})` : `Add a ${g.p.name} account`)}\n`);
+    if (again) console.log(dim(`Sign in as ${again.email}. Signing in as anyone else changes nothing.\n`));
     let ok = true;
-    try { await api.commands.add(g.p); } catch (e) { ok = false; console.log(red(e.message)); }
+    try { await (again ? api.commands.relogin(g.p, String(again.number)) : api.commands.add(g.p)); } catch (e) { ok = false; console.log(red(e.message)); }
     console.log(dim('\nPress any key to go back to aswap'));
     process.stdin.setRawMode(true); process.stdin.resume(); // wait on the normal screen, where the result is visible
     await new Promise((r) => process.stdin.once('keypress', r));
     enter();
     loading('Loading accounts…');
-    msg = ok ? { ok: true, text: `Added a ${g.p.name} account` } : { ok: false, text: 'Add failed (previous login restored)' };
+    msg = ok ? { ok: true, text: again ? `Signed in again as ${again.email}` : `Added a ${g.p.name} account` } : { ok: false, text: again ? 'Sign-in failed (nothing changed)' : 'Add failed (previous login restored)' };
     reload();
     refreshUsage(g);
   }
@@ -276,6 +281,7 @@ export async function dashboard(api) {
         else if (key.name === 'p') { setShowUsed(!showUsed); auto.writeSettings({ show: showUsed ? 'used' : 'left' }); msg = { ok: true, text: `Showing % ${showUsed ? 'used' : 'left'}` }; }
         else if (key.name === 'u' && update) { await upgrade(); return quit(); }
         else if (key.name === 'a' || (key.name === 'return' && r?.kind === 'add')) await add(r.g);
+        else if (key.name === 'l' && r?.kind === 'account') await add(r.g, r.s);
         else if (key.name === 'return' && r?.kind === 'account') {
           await quiet(() => api.commands.switch(r.g.p, String(r.s.number)));
           reload();

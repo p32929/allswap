@@ -30,7 +30,7 @@ const providers = { claude, agy, codex, copilot, vibe, codebuddy, kilo, clixad, 
 // A provider with `platforms` (e.g. ['darwin']) only works there; without it, everywhere.
 const supported = (p) => !p.platforms || p.platforms.includes(process.platform);
 const UNSUPPORTED = 'not supported on this OS yet';
-const USAGE = `usage: aswap (or allswap)   open the dashboard (needs a terminal)\n       aswap auto [--dry-run]   switch accounts before limits are hit (--dry-run: one pass, only prints)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
+const USAGE = `usage: aswap (or allswap)   open the dashboard (needs a terminal)\n       aswap auto [--dry-run]   switch accounts before limits are hit (--dry-run: one pass, only prints)\n\nscripting: aswap <cli> <add|list|status|usage [--json]|switch <n|email>|relogin <n|email>|remove <n|email>>   (clis: ${Object.keys(providers).join(', ')})`;
 
 // A login = a set of keychain items (provider.keychain.accounts, in precedence order; the
 // first one present decides the email) plus optional files. cred = { email, secrets: {account: value}, files, raw }.
@@ -195,9 +195,14 @@ function usageCtx(p) {
 const commands = {
   // Fully automatic: back up the live login, make the CLI forget it locally (NOT `logout`,
   // which can revoke the refresh token server-side), run the CLI's own login, save the result.
-  async add(p) {
+  // expect = the email of an existing account when signing in again (relogin): the new login must be
+  // that same account, and the account that was live before stays live.
+  async add(p, expect) {
+    const same = (e) => String(e).toLowerCase() === String(expect).toLowerCase();
     if (p.signIn) { // the provider signs in somewhere safe: the live login is never touched
       const fresh = await p.signIn();
+      if (expect && !same(fresh.email)) throw new Error(`signed in as ${fresh.email}, not ${expect}; nothing was changed`);
+      if (expect && same(readLive(p)?.email ?? '')) writeLive(p, fresh); // it was the live account: replace the dead login
       const r = acc.upsert(load(p.id), fresh.email);
       saveSlot(p, r.number, fresh);
       save(p.id, r.data);
@@ -226,11 +231,23 @@ const commands = {
       throw new Error(`${failure}; previous login restored`);
     }
     if (p.resolveIdentity) { try { await p.resolveIdentity(fresh); } catch {} fresh = readLive(p) ?? fresh; } // e.g. look up the account email
+    if (expect && !same(fresh.email)) { restore(); throw new Error(`signed in as ${fresh.email}, not ${expect}; previous login restored`); }
+    if (expect) { // relogin: save the new login into that account's slot; keep whoever was live before
+      const slot = acc.findByEmail(load(p.id), expect);
+      saveSlot(p, slot.number, fresh);
+      if (live && !same(live.email)) restore();
+      return console.log(`Signed in again as ${fresh.email}`);
+    }
     const email = fresh.email;
     const r = acc.upsert(load(p.id), email);
     saveSlot(p, r.number, fresh);
     save(p.id, { ...r.data, active: r.number });
     console.log(`Added ${email}${r.created ? '' : ' (already saved; slot updated)'}`);
+  },
+
+  async relogin(p, arg) {
+    const s = acc.resolve(load(p.id), arg);
+    await commands.add(p, s.email);
   },
 
   list(p) {
@@ -324,7 +341,7 @@ export async function main(argv) {
   const p = providers[cli];
   if (!p || !commands[cmd]) { console.error(USAGE); process.exitCode = 2; return; }
   if (!supported(p)) throw new Error(`${p.name}: ${UNSUPPORTED} (${process.platform})`);
-  if ((cmd === 'switch' || cmd === 'remove') && !arg) throw new Error(`${cmd} needs a slot number or email`);
+  if ((cmd === 'switch' || cmd === 'remove' || cmd === 'relogin') && !arg) throw new Error(`${cmd} needs a slot number or email`);
   await commands[cmd](p, arg);
   const latest = upd.available();
   if (latest && !argv.includes('--json')) console.error(process.stderr.isTTY ? `\x1b[2mupdate ${latest} available: npm i -g allswap@latest\x1b[0m` : `update ${latest} available: npm i -g allswap@latest`);
