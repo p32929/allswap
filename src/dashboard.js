@@ -310,7 +310,6 @@ export async function dashboard(api) {
   refreshUsage();
   upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
   if (auto.readSettings().auto && !auto.lockHolder()) autoStart();
-  const refreshTimer = setInterval(() => { if (!autoTimer && !busy) refreshUsage(); }, auto.INTERVAL_MS); // auto on: autoTick refreshes
   const ageTimer = setInterval(() => { if (!busy) draw(); }, 60e3);
 
   let busy = false;
@@ -356,7 +355,7 @@ export async function dashboard(api) {
   out.off('resize', onResize);
   process.stdin.off('data', onData);
   autoStop();
-  clearInterval(refreshTimer); clearInterval(ageTimer);
+  clearInterval(ageTimer); // usage itself is only fetched by auto mode's 7-min check (or r)
   leave();
   abort.abort();
   await Promise.allSettled([...fetches]); // let any token refresh finish writing to disk
