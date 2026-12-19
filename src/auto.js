@@ -148,7 +148,13 @@ export async function runAuto(api, { dryRun = false } = {}) {
     do {
       for (const e of await check(api, { dryRun, log })) if (readSettings().notify) notify(e.text);
       if (dryRun || stop) break;
-      await new Promise((r) => { const t = setTimeout(r, INTERVAL_MS); wake = () => { clearTimeout(t); r(); }; });
+      const next = Date.now() + INTERVAL_MS; // wait, saying once a minute how long until the next check
+      await new Promise((r) => {
+        const tick = setInterval(() => { const m = Math.round((next - Date.now()) / 60e3); if (m > 0) console.log(`${stamp()}  next check in ${m} min`); }, 60e3);
+        const done = () => { clearTimeout(t); clearInterval(tick); r(); };
+        const t = setTimeout(done, INTERVAL_MS);
+        wake = done;
+      });
     } while (!stop);
   } finally { releaseLock(); process.off('SIGINT', onSig); process.off('SIGTERM', onSig); if (!dryRun) logLine(`${stamp()}  auto mode stopped`); }
 }

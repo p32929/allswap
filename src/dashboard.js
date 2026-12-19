@@ -104,7 +104,7 @@ export async function dashboard(api) {
   const out = process.stdout;
   let groups = [], rows = [], sel = 0, top = 0, wheeled = false, msg = null, ask = null, pending = 0, quitting = false;
   const fetches = new Set();
-  let autoTimer = null, ticking = false, update = upd.available(), checkedAt = null;
+  let autoTimer = null, ticking = false, update = upd.available(), checkedAt = null, nextCheckAt = null;
   const abort = new AbortController();
 
   function reload() { // accounts, live login and running processes for every tool
@@ -146,7 +146,9 @@ export async function dashboard(api) {
     const on = auto.readSettings().auto;
     // header: name + version left; what the numbers mean and auto on/off right
     const tag = terminal ? green('auto on (terminal)') : on ? green(bold('auto on')) : dim('auto off');
-    const checked = pending ? dim('checking…') : checkedAt ? dim(`checked ${use.ageText(checkedAt)}`) : '';
+    const secs = nextCheckAt && Math.max(0, Math.round((nextCheckAt - Date.now()) / 1000));
+    const countdown = autoTimer && nextCheckAt && !ticking ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : '';
+    const checked = pending || ticking ? dim('checking…') : countdown ? `${dim('next check')} ${cyan(countdown)}` : checkedAt ? dim(`checked ${use.ageText(checkedAt)}`) : '';
     const right = `${update ? `${yellow(`update ${update} · u`)}  ` : ''}${checked ? `${checked}  ` : ''}${dim(showUsed ? '% used' : '% left')}  ${tag}`;
     const lft = ` ${bold('aswap')} ${dim(`v${upd.installed()}`)}`;
     const head = visLen(lft) + visLen(right) + 2 <= W ? fit(lft, W - visLen(right) - 1) + right + ' ' : null;
@@ -237,6 +239,7 @@ export async function dashboard(api) {
   // Auto mode in-process: same engine as `aswap auto`, one check every 7 min while the dashboard is open.
   async function autoTick() {
     if (ticking || quitting || !auto.readSettings().auto || !auto.acquireLock()) return;
+    nextCheckAt = Date.now() + auto.INTERVAL_MS;
     ticking = true;
     try {
       await Promise.allSettled([...fetches]); // never refresh the same tokens twice at once
@@ -248,7 +251,7 @@ export async function dashboard(api) {
     } catch {} finally { ticking = false; }
   }
   const autoStart = () => { autoTimer ??= setInterval(autoTick, auto.INTERVAL_MS); autoTick(); };
-  const autoStop = () => { clearInterval(autoTimer); autoTimer = null; auto.releaseLock(); };
+  const autoStop = () => { clearInterval(autoTimer); autoTimer = null; nextCheckAt = null; auto.releaseLock(); };
   function autoToggle() {
     if (auto.lockHolder()) { msg = { ok: false, text: 'auto mode is running in another terminal (Ctrl+C there to stop it)' }; return; }
     if (auto.readSettings().auto) { auto.writeSettings({ auto: false }); autoStop(); msg = { ok: true, text: 'Auto mode off' }; return; }
@@ -310,7 +313,8 @@ export async function dashboard(api) {
   refreshUsage();
   upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
   if (auto.readSettings().auto && !auto.lockHolder()) autoStart();
-  const ageTimer = setInterval(() => { if (!busy) draw(); }, 60e3);
+  let beat = 0; // redraw each second while auto counts down (the header timer), else once a minute (ages)
+  const ageTimer = setInterval(() => { beat++; if (!busy && (autoTimer || beat % 60 === 0)) draw(); }, 1000);
 
   let busy = false;
   await new Promise((resolve) => {

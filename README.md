@@ -38,14 +38,14 @@ aswap
 | `u` | update aswap (shown when a new version is out) |
 | `q` | quit |
 
-With auto mode on, usage is refreshed every 7 minutes; press `r` to refresh any time (the header shows when it last checked). Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
+With auto mode on, usage is refreshed every 7 minutes and the header counts down to the next check (`next check 4:32`); press `r` to refresh any time. Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
 
 ## Auto mode
 
 Press `t` in the dashboard, or run it in a terminal:
 
 ```sh
-aswap auto             # keep switching automatically (Ctrl+C to stop)
+aswap auto             # keep switching automatically; prints "next check in N min" each minute (Ctrl+C to stop)
 aswap auto --dry-run   # only show what it would do
 ```
 
