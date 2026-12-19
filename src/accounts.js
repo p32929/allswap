@@ -25,3 +25,6 @@ export function remove(data, number) {
   const { [number]: _gone, ...slots } = data.slots;
   return { ...data, active: data.active === number ? null : data.active, slots };
 }
+
+// Accounts in display order: alphabetical by email (case-insensitive), whatever order they were added in.
+export const sorted = (data) => Object.values(data.slots).sort((a, b) => a.email.localeCompare(b.email, undefined, { sensitivity: 'base' }) || a.number - b.number);

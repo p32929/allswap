@@ -180,7 +180,7 @@ function saveLive(p) {
 // Usage for all saved accounts of a tool. The live account's own (freshest) credential is used for
 // its slot; refreshed tokens are saved to the slot and, if that slot is live, to the live login.
 // Saved accounts of a tool: [{ number, email }]. Throws for a tool this OS doesn't support.
-const slotsOf = (p) => { if (!supported(p)) throw new Error(UNSUPPORTED); return Object.values(load(p.id).slots); };
+const slotsOf = (p) => { if (!supported(p)) throw new Error(UNSUPPORTED); return acc.sorted(load(p.id)); };
 
 function usageCtx(p) {
   const live = readLive(p);
@@ -256,7 +256,7 @@ const commands = {
     adopt(p, live);
     const data = load(p.id);
     const liveEmail = live && live.email;
-    const slots = Object.values(data.slots);
+    const slots = acc.sorted(data);
     if (!slots.length) return console.log(`no ${p.id} accounts saved. Log in, then run: aswap ${p.id} add`);
     for (const s of slots) {
       const mark = liveEmail && s.email.toLowerCase() === liveEmail.toLowerCase() ? '*' : ' ';

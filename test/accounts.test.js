@@ -186,3 +186,9 @@ test('omi: /api/cli/me shape (fake values) -> percent left per window; label', (
   assert.equal(omi.email(JSON.stringify({ token: 'tok-abcdWXYZ' })), 'omi …WXYZ');
   assert.throws(() => omi.email('{}'));
 });
+
+test('accounts are listed alphabetically by email, whatever order they were added in', async () => {
+  const { sorted } = await import('../src/accounts.js');
+  const data = { active: 1, slots: { 1: { number: 1, email: 'zoe@x' }, 2: { number: 2, email: 'Bob@x' }, 3: { number: 3, email: 'alice@x' } } };
+  assert.deepEqual(sorted(data).map((s) => s.number), [3, 2, 1]);
+});
