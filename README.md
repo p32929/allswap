@@ -31,7 +31,7 @@ aswap
 | `a` | add an account to the selected tool (runs the tool's own login, then saves it) |
 | `l` | sign in again to the selected account (when its login has expired) |
 | `d` | remove a saved account |
-| `t` | turn auto mode on / off |
+| `t` | turn auto mode on / off (starts off every time you open aswap) |
 | `r` | refresh usage |
 | `p` | switch between % used (default) and % left (remembered) |
 | `k` | close the tool if it's running |

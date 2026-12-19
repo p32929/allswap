@@ -312,7 +312,7 @@ export async function dashboard(api) {
   out.on('resize', onResize);
   refreshUsage();
   upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
-  if (auto.readSettings().auto && !auto.lockHolder()) autoStart();
+  auto.writeSettings({ auto: false }); // auto mode is never remembered: it starts off and t turns it on for this session
   let beat = 0; // redraw each second while auto counts down (the header timer), else once a minute (ages)
   const ageTimer = setInterval(() => { beat++; if (!busy && (autoTimer || beat % 60 === 0)) draw(); }, 1000);
 
@@ -359,6 +359,7 @@ export async function dashboard(api) {
   out.off('resize', onResize);
   process.stdin.off('data', onData);
   autoStop();
+  auto.writeSettings({ auto: false }); // off again when the dashboard closes
   clearInterval(ageTimer); // usage itself is only fetched by auto mode's 7-min check (or r)
   leave();
   abort.abort();
