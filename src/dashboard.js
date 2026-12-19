@@ -53,7 +53,7 @@ export function groupColumns(entries) {
   for (const e of entries) for (const i of e?.items ?? []) if (!cols.includes(i.label)) cols.push(i.label);
   return cols;
 }
-// What the percentages show: 'left' (default) or 'used'. Toggled with p, saved in settings.json.
+// What the percentages show: 'used' (default) or 'left'. Toggled with p, saved in settings.json.
 let showUsed = false;
 export const setShowUsed = (v) => { showUsed = !!v; };
 function cellText(i, labelW, barW) {
@@ -246,7 +246,7 @@ export async function dashboard(api) {
   // Shown while reload() reads every tool's login (Keychain lookups take a moment).
   const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`v${upd.installed()} · ${text}`)}`);
 
-  setShowUsed(auto.readSettings().show === 'used'); // remembered choice
+  setShowUsed(auto.readSettings().show !== 'left'); // default: % used; p switches and the choice is remembered
   readline.emitKeypressEvents(process.stdin);
   enter();
   loading('Loading accounts…');

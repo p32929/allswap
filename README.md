@@ -32,12 +32,12 @@ aswap
 | `d` | remove a saved account |
 | `t` | turn auto mode on / off |
 | `r` | refresh usage |
-| `p` | show % left or % used |
+| `p` | switch between % used (default) and % left (remembered) |
 | `k` | close the tool if it's running |
 | `u` | update aswap (shown when a new version is out) |
 | `q` | quit |
 
-Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Press `p` to switch the numbers between % left and % used.
+Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
 
 ## Auto mode
 
