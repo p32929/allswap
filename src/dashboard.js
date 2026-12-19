@@ -1,5 +1,6 @@
 // Full-screen dashboard: every tool and account in one grouped list, usage as bars. No deps.
 import readline from 'node:readline';
+import { PassThrough } from 'node:stream';
 import * as use from './usage.js';
 import * as auto from './auto.js';
 import { notify } from './notify.js';
@@ -95,7 +96,7 @@ function usageCell(g, s, pending, L) {
 // api: { providers, readLive, adopt, usageCtx, runningPids, closeProcs, commands }
 export async function dashboard(api) {
   const out = process.stdout;
-  let groups = [], rows = [], sel = 0, top = 0, msg = null, ask = null, pending = 0, quitting = false;
+  let groups = [], rows = [], sel = 0, top = 0, wheeled = false, msg = null, ask = null, pending = 0, quitting = false;
   const fetches = new Set();
   let autoTimer = null, ticking = false, update = upd.available();
   const abort = new AbortController();
@@ -144,9 +145,11 @@ export async function dashboard(api) {
     const bodyH = Math.max(3, H - 5);
     const over = rows.length > bodyH; // too many rows: reserve a line above and below for "more" hints
     const viewH = over ? Math.max(1, bodyH - 2) : bodyH;
-    if (sel < top) top = sel;
-    if (sel >= top + viewH) top = sel - viewH + 1;
-    if (top > 0 && rows[top - 1]?.kind === 'group' && sel - (top - 1) < viewH) top--; // keep the header of the selected group
+    if (!wheeled) { // the mouse wheel scrolls the list on its own; keys bring the selection back into view
+      if (sel < top) top = sel;
+      if (sel >= top + viewH) top = sel - viewH + 1;
+      if (top > 0 && rows[top - 1]?.kind === 'group' && sel - (top - 1) < viewH) top--; // keep the header of the selected group
+    }
     top = Math.max(0, Math.min(top, rows.length - viewH));
     const hidden = (rs, arrow, where) => {
       if (!rs.length) return '';
@@ -184,10 +187,11 @@ export async function dashboard(api) {
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
-  // ?1007l: stop the terminal turning mouse-wheel scrolls into ↑/↓ keys (only the keys move the selection)
   let left = false;
-  const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l`); process.stdin.setRawMode(true); process.stdin.resume(); };
-  const leave = () => { if (left) return; left = true; process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?1007h${ESC}?25h${ESC}?1049l`); };
+  // 1000h + 1006h: the terminal sends mouse-wheel events to aswap instead of scrolling its own window,
+  // so the wheel scrolls only the list; 1007l: never turn the wheel into arrow keys.
+  const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l${ESC}?1000h${ESC}?1006h`); process.stdin.setRawMode(true); process.stdin.resume(); };
+  const leave = () => { if (left) return; left = true; process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?1000l${ESC}?1006l${ESC}?1007h${ESC}?25h${ESC}?1049l`); };
 
   // Run a command whose console output becomes the status line.
   async function quiet(fn) {
@@ -228,7 +232,7 @@ export async function dashboard(api) {
     try { await (again ? api.commands.relogin(g.p, String(again.number)) : api.commands.add(g.p)); } catch (e) { ok = false; console.log(red(e.message)); }
     console.log(dim('\nPress any key to go back to aswap'));
     process.stdin.setRawMode(true); process.stdin.resume(); // wait on the normal screen, where the result is visible
-    await new Promise((r) => process.stdin.once('keypress', r));
+    await new Promise((r) => keys.once('keypress', r));
     enter();
     loading('Loading accounts…');
     msg = ok ? { ok: true, text: again ? `Signed in again as ${again.email}` : `Added a ${g.p.name} account` } : { ok: false, text: again ? 'Sign-in failed (nothing changed)' : 'Add failed (previous login restored)' };
@@ -245,14 +249,25 @@ export async function dashboard(api) {
     console.log(r.status === 0 ? green(`\nUpdated. Restart aswap to use ${update}.`) : red(`\nUpdate failed (${r.error?.message ?? `exit ${r.status}`}). Try: npm i -g ${upd.NAME}@latest`));
     console.log(dim('\nPress any key to exit'));
     process.stdin.setRawMode(true); process.stdin.resume();
-    await new Promise((res) => process.stdin.once('keypress', res));
+    await new Promise((res) => keys.once('keypress', res));
   }
 
   // Shown while reload() reads every tool's login (Keychain lookups take a moment).
   const loading = (text) => out.write(`${ESC}H${ESC}2J ${bold('aswap')} ${dim(`v${upd.installed()} · ${text}`)}`);
 
   setShowUsed(auto.readSettings().show !== 'left'); // default: % used; p switches and the choice is remembered
-  readline.emitKeypressEvents(process.stdin);
+  // Mouse reports (ESC [ < button ; x ; y M) are taken out of the input here; everything else goes on to
+  // the key parser. Wheel up = 64, down = 65.
+  const keys = new PassThrough();
+  const onData = (d) => {
+    const rest = d.toString('utf8').replace(/\x1b\[<(\d+);\d+;\d+[Mm]/g, (_m, b) => {
+      if (b === '64' || b === '65') { wheeled = true; top += b === '64' ? -3 : 3; draw(); }
+      return '';
+    });
+    if (rest) keys.write(rest);
+  };
+  process.stdin.on('data', onData);
+  readline.emitKeypressEvents(keys);
   enter();
   loading('Loading accounts…');
   reload();
@@ -264,10 +279,11 @@ export async function dashboard(api) {
 
   let busy = false;
   await new Promise((resolve) => {
-    const quit = () => { quitting = true; process.stdin.off('keypress', onKey); resolve(); };
+    const quit = () => { quitting = true; keys.off('keypress', onKey); resolve(); };
     async function onKey(_s, key = {}) {
       if (key.ctrl && key.name === 'c') return quit();
       if (busy) return;
+      wheeled = false;
       const r = rows[sel];
       if (ask) { const a = ask; ask = null; msg = null; if (key.name === 'y') { busy = true; await a.yes(); busy = false; } else a.no?.(); draw(); return; }
       busy = true;
@@ -298,10 +314,11 @@ export async function dashboard(api) {
       } finally { busy = false; }
       draw();
     }
-    process.stdin.on('keypress', onKey);
+    keys.on('keypress', onKey);
   });
 
   out.off('resize', onResize);
+  process.stdin.off('data', onData);
   autoStop();
   leave();
   abort.abort();
