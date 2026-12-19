@@ -36,7 +36,7 @@ export function buildRows(groups) {
   for (const g of groups) {
     rows.push({ kind: 'group', g });
     for (const s of g.slots) rows.push({ kind: 'account', g, s });
-    rows.push({ kind: 'add', g });
+    if (!g.slots.length) rows.push({ kind: 'add', g }); // a tools with accounts adds with a
   }
   return rows;
 }
@@ -63,26 +63,26 @@ function cellText(i, labelW, barW, compact) {
   if (!use.hasPercent(i)) return `${label} ${(i.ok === false ? red : green)(i.text)}`;
   const reset = i.resetsAt && use.resetIn(i.resetsAt);
   const n = `${showUsed ? 100 - i.percentLeft : i.percentLeft}%`.padStart(4);
-  return `${label} ${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(n)}${compact ? '' : dim(showUsed ? ' used' : ' left')}${!compact && i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
+  return `${label} ${bar(i.percentLeft, barW)} ${tint(i.percentLeft)(n)}${!compact && i.note ? dim(` ${i.note}`) : ''}${reset ? dim(` ↻${reset}`) : ''}`;
 }
 // Lays out one tool's usage cells for the available width. Tries to keep every limit on one line
 // (full cells, then shorter bars, then compact cells without the "used/left" word and notes); when even
 // compact cells don't fit, they wrap onto more lines, so no limit is ever hidden.
 export function layoutGroup(entries, avail) {
   const cols = groupColumns(entries);
-  const labelW = Math.max(0, ...cols.map((c) => c.length));
+  const labelW = 0; // labels are not padded: no gaps after short ones
   const widthsFor = (barW, compact) => cols.map((c) => Math.max(0, ...entries.map((e) => visLen(cellText(e?.items?.find((i) => i.label === c), labelW, barW, compact)))));
   for (const [barW, compact] of [[10, false], [6, false], [4, false], [6, true], [4, true]]) {
     const widths = widthsFor(barW, compact);
-    if (widths.reduce((t, w) => t + w, 0) + 3 * Math.max(0, widths.length - 1) <= avail - 8) return { cols, labelW, barW, compact, widths, perLine: cols.length || 1, avail };
+    if (widths.reduce((t, w) => t + w, 0) + 2 * Math.max(0, widths.length - 1) <= avail - 4) return { cols, labelW, barW, compact, widths, perLine: cols.length || 1, avail };
   }
   const widths = widthsFor(4, true), cw = Math.max(1, ...widths); // wrap: same width per cell so columns line up
-  return { cols, labelW, barW: 4, compact: true, widths: cols.map(() => cw), perLine: Math.max(1, Math.floor((avail + 3) / (cw + 3))), avail, wrap: true };
+  return { cols, labelW, barW: 4, compact: true, widths: cols.map(() => cw), perLine: Math.max(1, Math.floor((avail + 2) / (cw + 2))), avail, wrap: true };
 }
 
 // A login the tool's server rejects (refresh failed or revoked): only signing in again fixes it.
 export const deadLogin = use.isDead;
-const DEAD = red('login expired · press l to sign in again');
+const DEAD = red('login expired · l to sign in again');
 function usageCell(g, s, pending, L) { // -> lines (the first goes next to the email)
   if (!g.p.usage) return [dim('usage n/a')];
   const e = g.cache[s.number];
@@ -91,17 +91,15 @@ function usageCell(g, s, pending, L) { // -> lines (the first goes next to the e
   if (!e.items) return [dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`)];
   if (!e.items.length) return [dim('no limits reported')];
   // one line: every limit in its own aligned column. Wrapped: only the limits this account has, in order.
-  const present = L.cols.map((c, k) => [e.items.find((i) => i.label === c), L.widths[k]]).filter(([i]) => !L.wrap || i);
+  const present = L.cols.map((c, k) => [e.items.find((i) => i.label === c), L.widths[k]]).filter(([i]) => i); // packed from the left: no gap for a limit this account doesn't have
   const cells = present.map(([i, w]) => fit(cellText(i, L.labelW, L.barW, L.compact), w));
   const out = [];
-  for (let k = 0; k < cells.length; k += L.perLine) out.push(cells.slice(k, k + L.perLine).join('   ').trimEnd());
+  for (let k = 0; k < cells.length; k += L.perLine) out.push(cells.slice(k, k + L.perLine).join('  ').trimEnd());
   if (!out.length) out.push('');
   const old = Date.now() - e.at > use.STALE_MS || e.error;
-  const tail = deadLogin(e.error) ? DEAD : (old ? dim(`(old, ${use.ageText(e.at)})`) : '') + (pending ? dim(' ⟳') : '');
-  if (tail) { // next to the last limits if it fits, else on its own line
-    if (visLen(out.at(-1)) + 3 + visLen(tail) <= L.avail) out[out.length - 1] += (visLen(out.at(-1)) ? '   ' : '') + tail;
-    else out.push(tail);
-  }
+  const age = use.ageText(e.at);
+  const tail = old && age !== 'just now' ? dim(`· ${age.replace(' ago', '')} old`) : '';
+  if (tail && visLen(out.at(-1)) + 2 + visLen(tail) <= L.avail) out[out.length - 1] += `  ${tail}`; // only when there's room
   return out;
 }
 
@@ -146,34 +144,29 @@ export async function dashboard(api) {
     const W = out.columns || 100, H = out.rows || 30;
     const narrow = W < 64; // very narrow: the email gets its own line, the limits go below it
     const longest = Math.max(14, ...groups.flatMap((g) => g.slots.map((s) => s.email.length)));
-    const emailW = Math.min(36, longest, W < 100 ? Math.max(14, Math.floor(W * 0.3)) : 36) + 2;
+    const emailW = Math.min(32, longest, W < 100 ? Math.max(14, Math.floor(W * 0.3)) : 32) + 1;
     const accounts = groups.reduce((n, g) => n + g.slots.length, 0);
     const lines = [];
     const terminal = auto.lockHolder() !== null; // `aswap auto` in a terminal owns the engine
     const on = auto.readSettings().auto;
-    // header: the longest version that fits
-    const tags = terminal ? [green('AUTO ON (running in terminal)'), green('AUTO ON')]
-      : on ? [`${green(bold('AUTO ON'))} ${dim('· t to turn off')}`, green(bold('AUTO ON'))] : [`${yellow('AUTO OFF')} ${dim('· press')} ${cyan('t')} ${dim('to turn on')}`, yellow('AUTO OFF')];
-    const upd1 = update ? [`${yellow(`update ${update} available · u`)}  `, `${yellow(`update ${update} · u`)}  `] : ['', ''];
-    const lefts = [` ${bold('aswap')} ${dim(`v${upd.installed()}`)} ${dim(`· ${accounts} account${accounts === 1 ? '' : 's'} across ${groups.length} tools`)}`, ` ${bold('aswap')} ${dim(`v${upd.installed()}`)}`];
-    const rights = [`${upd1[0]}${tags[0]}  ${pending ? dim('refreshing usage…') : dim('r refresh')}`, `${upd1[1]}${tags[0]}`, `${upd1[1]}${tags[1]}`, tags[1]];
-    let head = null;
-    for (const l of lefts) for (const r of rights) if (!head && visLen(l) + visLen(r) + 2 <= W) head = fit(l, W - visLen(r) - 1) + r + ' ';
-    lines.push(head ?? fit(lefts[1], W));
-    lines.push(dim('─'.repeat(W)));
+    // header: name + version left; what the numbers mean and auto on/off right
+    const tag = terminal ? green('auto on (terminal)') : on ? green(bold('auto on')) : dim('auto off');
+    const right = `${update ? `${yellow(`update ${update} · u`)}  ` : ''}${dim(showUsed ? '% used' : '% left')}  ${tag}${pending ? dim(' ⟳') : ''}`;
+    const lft = ` ${bold('aswap')} ${dim(`v${upd.installed()}`)}`;
+    const head = visLen(lft) + visLen(right) + 2 <= W ? fit(lft, W - visLen(right) - 1) + right + ' ' : null;
+    lines.push(head ?? fit(lft, W));
     for (const g of groups) g.layout = null; // usage or width may have changed since the last draw
     // key hints, wrapped onto as many lines as needed
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    const hints = [k('↑↓', 'move'), k('enter', 'switch'), k('a', 'add'), k('l', 'sign in again'), k('d', 'remove'), k('r', 'refresh'), k('p', showUsed ? '% left' : '% used'), k('t', on ? 'auto off' : 'auto on'), ...(update ? [k('u', 'update')] : []), k('k', 'close running'), k('q', 'quit')];
+    const hints = [k('↑↓', 'move'), k('⏎', 'switch'), k('a', 'add'), k('l', 'relogin'), k('d', 'remove'), k('r', 'refresh'), k('p', 'used/left'), k('t', 'auto'), ...(update ? [k('u', 'update')] : []), k('k', 'close'), k('q', 'quit')];
     const hintLines = [''];
     for (const h of hints) { const cur = hintLines.at(-1); if (cur && visLen(cur) + 2 + visLen(h) > W - 2) hintLines.push(h); else hintLines[hintLines.length - 1] = cur ? `${cur}  ${h}` : h; }
     // every row as its lines (an account can take several when its limits wrap)
     const rowLines = rows.map((r) => {
       if (r.kind === 'group') {
-        const run = r.g.pids.length ? yellow(`  ● running (${r.g.pids.length}) · k to close`) : '';
-        return [` ${cyan(bold(r.g.p.name))} ${dim(r.g.p.id)}${run}`];
+        return [` ${cyan(bold(r.g.p.name))}${r.g.pids.length ? yellow(' ● running') : ''}`];
       }
-      if (r.kind === 'add') return [`   ${'+ add account'}${r.g.note ? `  ${dim(r.g.note)}` : ''}`];
+      if (r.kind === 'add') return [`   no accounts · a to add${r.g.note ? `  ${r.g.note}` : ''}`];
       const live = r.g.isLive(r.s);
       const name = live ? bold(r.s.email) : r.s.email;
       const dot = live ? green('●') : dim('○');
@@ -184,7 +177,8 @@ export async function dashboard(api) {
       return cells.map((c, j) => (j ? ' '.repeat(5 + emailW) : `   ${dot} ${fit(name, emailW)}`) + c);
     });
     const span = (a, b) => rowLines.slice(a, b + 1).reduce((n, l) => n + l.length, 0); // lines of rows a..b
-    const bodyH = Math.max(3, H - 2 - 2 - hintLines.length);
+    const footer = ask || msg ? 1 : hintLines.length; // a message replaces the key hints until the next key
+    const bodyH = Math.max(3, H - 1 - 1 - footer);
     const over = span(0, rows.length - 1) > bodyH; // too many lines: reserve one above and one below for "more" hints
     const viewH = over ? Math.max(1, bodyH - 2) : bodyH;
     if (!wheeled) { // the mouse wheel scrolls the list on its own; keys bring the selection back into view
@@ -194,34 +188,34 @@ export async function dashboard(api) {
     }
     top = Math.max(0, Math.min(top, rows.length - 1));
     while (top > 0 && span(top - 1, rows.length - 1) <= viewH) top--; // no empty space at the bottom
+    const up = over && top > 0; // a "more above" line only when something is above
+    const fitH = bodyH - (over ? 1 : 0) - (up ? 1 : 0);
     let end = top, used = 0; // rows top..end-1 are shown
-    while (end < rows.length && used + rowLines[end].length <= viewH) used += rowLines[end++].length;
+    while (end < rows.length && used + rowLines[end].length <= fitH) used += rowLines[end++].length;
     if (end === top && end < rows.length) end++; // a single row taller than the view: show its start
     const hidden = (rs, arrow, where) => {
       if (!rs.length) return '';
       const tools = [...new Set(rs.map((r) => r.g.p.name))], n = rs.filter((r) => r.kind === 'account').length;
-      return fit(`   ${yellow(arrow)} ${dim(`more ${where}: ${tools.join(', ')}${n ? ` · ${n} account${n === 1 ? '' : 's'}` : ''}`)}`, W);
+      return fit(`   ${yellow(arrow)} ${dim(`${where}: ${tools.join(', ')}${n ? ` · ${n} account${n === 1 ? '' : 's'}` : ''}`)}`, W);
     };
-    if (over) lines.push(hidden(rows.slice(0, top), '↑', 'above'));
+    if (up) lines.push(hidden(rows.slice(0, top), '↑', 'above'));
     for (let i = top; i < end; i++) {
       const isSel = i === sel;
       rowLines[i].forEach((l, j) => {
-        if (rows[i].kind === 'add' && isSel) l = `   ${cyan('+ add account')}${rows[i].g.note ? `  ${dim(rows[i].g.note)}` : ''}`;
-        else if (rows[i].kind === 'add') l = `   ${dim('+ add account')}${rows[i].g.note ? `  ${dim(rows[i].g.note)}` : ''}`;
+        if (rows[i].kind === 'add') l = `   ${dim(`no accounts · ${isSel ? cyan('a') : 'a'} to add${rows[i].g.note ? `  ${rows[i].g.note}` : ''}`)}`;
         l = fit(l, W - 1) + ' ';
         lines.push(isSel && j === 0 ? ` ${cyan('❯')}${l.slice(2)}` : l); // rows start with 3 spaces; the pointer takes the 2nd
       });
     }
-    lines.length = Math.min(lines.length, 3 + viewH);
+    lines.length = Math.min(lines.length, 1 + (up ? 1 : 0) + fitH);
     if (over) {
-      while (lines.length < 3 + viewH) lines.push('');
+      while (lines.length < bodyH) lines.push('');
       lines.push(hidden(rows.slice(end), '↓', 'below'));
     }
-    while (lines.length < bodyH + 2) lines.push('');
+    while (lines.length < 1 + bodyH) lines.push('');
     lines.push(dim('─'.repeat(W)));
-    const m = ask ? yellow(` ${ask.text} [y/N]`) : msg ? (msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`)) : '';
-    lines.push(fit(m, W));
-    for (const h of hintLines) lines.push(fit(` ${h}`, W));
+    if (ask || msg) lines.push(fit(ask ? yellow(` ${ask.text} [y/N]`) : msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`), W));
+    else for (const h of hintLines) lines.push(fit(` ${h}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 

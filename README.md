@@ -28,7 +28,7 @@ aswap
 |---|---|
 | `↑` `↓` | move |
 | `enter` | switch to the selected account |
-| `a` | add an account (runs the tool's own login, then saves it) |
+| `a` | add an account to the selected tool (runs the tool's own login, then saves it) |
 | `l` | sign in again to the selected account (when its login has expired) |
 | `d` | remove a saved account |
 | `t` | turn auto mode on / off |
