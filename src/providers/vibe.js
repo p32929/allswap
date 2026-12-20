@@ -91,7 +91,10 @@ export default {
   platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'vibe',
   name: 'Mistral Vibe',
-  loginCmd: ['vibe', '--setup'],
+  // Vibe has no login command: started while signed out, it runs its browser sign-in (--setup only sets an API key).
+  loginCmd: ['vibe'],
+  loginNote: '(sign in in the browser Vibe opens, then quit Vibe with Ctrl+C or /exit)',
+  loginIgnoresExit: true,
   processName: 'vibe',
   processMatch: '/vibe(-acp)?( |$)', // a python script: match its command line
   secretKeys: [OIDC.account, KEY.account],
