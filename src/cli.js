@@ -171,6 +171,7 @@ function adopt(p, live = readLive(p)) {
 function saveLive(p) {
   const live = readLive(p);
   if (!live) return null;
+  if (acc.wasRemoved(load(p.id), live.email)) return live; // the user removed it: keep it removed (still restorable)
   const r = acc.upsert(load(p.id), live.email);
   saveSlot(p, r.number, live);
   save(p.id, { ...r.data, active: r.number });

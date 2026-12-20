@@ -95,3 +95,18 @@ test('removing the account you are signed in to keeps it removed; adding it agai
   process.env.LOGIN_AS = 'b@x'; await quiet(() => commands.add(q)); // the user adds it back on purpose
   assert.deepEqual(emails(), ['a@x', 'b@x']);
 });
+
+test('remove both accounts, then add one: only the new one is saved', async () => {
+  const f = path.join(dir, 'auth5.json'), login5 = path.join(dir, 'login5.mjs');
+  fs.writeFileSync(login5, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(f)}, JSON.stringify({ email: process.env.LOGIN_AS }));`);
+  const q = { id: 'fake5', name: 'Fake5', files: [f], email: (t) => JSON.parse(t).email, loginCmd: [process.execPath, login5], processName: 'no-such-process-aswap' };
+  const { load } = await import('../src/store.js');
+  const emails = () => Object.values(load('fake5').slots).map((s) => s.email).sort();
+  fs.writeFileSync(f, JSON.stringify({ email: 'a@x' })); await quiet(() => commands.list(q));
+  fs.writeFileSync(f, JSON.stringify({ email: 'b@x' })); await quiet(() => commands.list(q)); // b@x live
+  await quiet(() => commands.remove(q, 'a@x'));
+  await quiet(() => commands.remove(q, 'b@x'));
+  assert.deepEqual(emails(), []);
+  process.env.LOGIN_AS = 'c@x'; await quiet(() => commands.add(q)); // adding saves the current login first: not the removed b@x
+  assert.deepEqual(emails(), ['c@x']);
+});

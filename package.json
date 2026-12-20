@@ -1,6 +1,6 @@
 {
   "name": "allswap",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS, Linux, Windows)",
   "type": "module",
   "bin": {
