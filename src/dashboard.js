@@ -41,6 +41,17 @@ export function buildRows(groups) {
   }
   return rows;
 }
+// Where the selection goes after the list changes: the same row if it still exists; if it was removed,
+// the row now at its place in the same tool (the next account, or the previous one / "no accounts").
+export function keepSelection(rows, keep, was) {
+  if (!keep) return step(rows, -1, 1);
+  const same = rows.findIndex((r) => r.kind === keep.kind && r.g.p.id === keep.g.p.id && r.s?.number === keep.s?.number);
+  if (same >= 0) return same;
+  const tool = rows.map((r, i) => [r, i]).filter(([r]) => r.kind !== 'group' && r.g.p.id === keep.g.p.id).map(([, i]) => i);
+  if (tool.length) return tool.find((i) => i >= was) ?? tool.at(-1);
+  return step(rows, Math.min(was, rows.length) - 1, 1);
+}
+
 // Next selectable row index from i in direction d (skips headers, wraps around at the ends).
 export function step(rows, i, d) {
   const n = rows.length;
@@ -118,10 +129,9 @@ export async function dashboard(api) {
       try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
       return { p, slots, note, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
-    const keep = rows[sel];
+    const keep = rows[sel], was = sel;
     rows = buildRows(groups);
-    const back = keep && rows.findIndex((r) => r.kind === keep.kind && r.g.p.id === keep.g.p.id && r.s?.number === keep.s?.number);
-    sel = back >= 0 ? back : step(rows, -1, 1);
+    sel = keepSelection(rows, keep, was);
   }
 
   function refreshUsage(only) { // only = a group; matched by tool id because reload() replaces the group objects

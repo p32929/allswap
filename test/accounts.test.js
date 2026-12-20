@@ -192,3 +192,19 @@ test('accounts are listed alphabetically by email, whatever order they were adde
   const data = { active: 1, slots: { 1: { number: 1, email: 'zoe@x' }, 2: { number: 2, email: 'Bob@x' }, 3: { number: 3, email: 'alice@x' } } };
   assert.deepEqual(sorted(data).map((s) => s.number), [3, 2, 1]);
 });
+
+test('after removing the selected account, the selection stays in place', async () => {
+  const { buildRows, keepSelection } = await import('../src/dashboard.js');
+  const g = (id, nums) => ({ p: { id }, slots: nums.map((number) => ({ number })) });
+  const before = buildRows([g('a', [1]), g('b', [1, 2, 3]), g('c', [1])]);
+  const at = (rows, i) => [rows[i].g.p.id, rows[i].s?.number ?? rows[i].kind];
+  // remove b#2 (row 4): lands on b#3, now at row 4
+  let rows = buildRows([g('a', [1]), g('b', [1, 3]), g('c', [1])]);
+  assert.deepEqual(at(rows, keepSelection(rows, before[4], 4)), ['b', 3]);
+  // remove b#3 (the last of b, row 5): lands on b#2
+  rows = buildRows([g('a', [1]), g('b', [1, 2]), g('c', [1])]);
+  assert.deepEqual(at(rows, keepSelection(rows, before[5], 5)), ['b', 2]);
+  // remove a's only account: lands on a's "no accounts" row
+  rows = buildRows([g('a', []), g('b', [1, 2, 3]), g('c', [1])]);
+  assert.deepEqual(at(rows, keepSelection(rows, before[1], 1)), ['a', 'add']);
+});
