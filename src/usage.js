@@ -8,6 +8,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cliDir, writeAtomic } from './store.js';
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A cross-process lock: a directory (mkdir is atomic everywhere). A lock older than a minute is from a
+// crashed process and is taken over.
+export async function withLock(dir, fn, { waitMs = 30e3, staleMs = 60e3 } = {}) {
+  fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
+  for (const start = Date.now(); ;) {
+    try { fs.mkdirSync(dir); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (Date.now() - fs.statSync(dir).mtimeMs > staleMs) { fs.rmSync(dir, { recursive: true, force: true }); continue; } } catch {}
+      if (Date.now() - start > waitMs) throw new Error('another aswap is checking this account; try again');
+      await sleep(150);
+    }
+  }
+  try { return await fn(); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 export const STALE_MS = 5 * 60 * 1000;
 const cacheFile = (cli) => path.join(cliDir(cli), 'usage.json');
 
@@ -71,7 +87,9 @@ export async function fetchAll(p, slots, { getCred, persist, running, onResult, 
       const t = AbortSignal.timeout(timeoutMs);
       const sig = signal ? AbortSignal.any([t, signal]) : t;
       const ctx = { signal: sig, running, persist: (c) => persist(slot, c), critical: (pr) => { critical.add(pr); return pr; } };
-      const work = p.usage(getCred(slot), ctx);
+      // One process at a time per account, and the login is read only once we hold the lock: refresh tokens
+      // are single-use, and two processes spending the same one makes the server revoke the whole login.
+      const work = withLock(path.join(cliDir(p.id), 'slots', String(slot.number), '.usage.lock'), () => p.usage(getCred(slot), ctx));
       const res = await Promise.race([work, new Promise((_, rej) => t.addEventListener('abort', () => rej(new Error('timed out')))) ]);
       outcome = Array.isArray(res) ? { items: res } : res; // [items] or { items, at }
     } catch (e) { outcome = { error: String(e.message || e).split('\n')[0].slice(0, 80) }; }

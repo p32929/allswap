@@ -159,3 +159,19 @@ test('codex maps every reported limit; agy keeps per-model groups apart', () => 
   const g = quotaItems({ groups: [{ displayName: 'Gemini Models', buckets: [{ window: 'weekly', remainingFraction: 0.4 }] }, { displayName: 'Claude Models', buckets: [{ window: 'weekly', remainingFraction: 0.9 }] }] });
   assert.deepEqual(g.map((i) => i.label), ['gemini week', 'claude week']);
 });
+
+test('withLock: two processes never run the same account at once, and the second sees the first one\'s result', async () => {
+  const { withLock } = await import('../src/usage.js');
+  const os = await import('node:os'); const fs = await import('node:fs'); const path = await import('node:path');
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aswap-lock-')), 'slot', '.usage.lock');
+  let token = 'rt-0', inside = 0, maxInside = 0;
+  const refresh = () => withLock(dir, async () => { // read the saved token only once the lock is held
+    inside++; maxInside = Math.max(maxInside, inside);
+    const used = token; await new Promise((r) => setTimeout(r, 50)); token = `rt-${Number(used.slice(3)) + 1}`;
+    inside--; return used;
+  });
+  const used = await Promise.all([refresh(), refresh(), refresh()]);
+  assert.equal(maxInside, 1);
+  assert.deepEqual(used.sort(), ['rt-0', 'rt-1', 'rt-2']); // every refresh token spent exactly once
+  assert.equal(fs.existsSync(dir), false);
+});
