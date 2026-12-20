@@ -30,9 +30,12 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
   const known = accounts.filter((a) => a !== cur && !a.unknown && a.used < HARD);
   const sorted = [...accounts].sort((a, b) => a.slot - b.slot);
   const nextUnknown = () => { // round-robin: the next unknown account after the current one
-    for (let k = 1; k < sorted.length; k++) { const a = sorted[(sorted.indexOf(cur) + k) % sorted.length]; if (a.unknown) return a; }
+    for (let k = 1; k < sorted.length; k++) { const a = sorted[(sorted.indexOf(cur) + k) % sorted.length]; if (a.unknown && !a.hold) return a; }
   };
 
+  // Usage can't be read only because the tool hasn't refreshed its own token yet: switching away would
+  // just rotate stale logins (and can sign the tool out), so stay until the numbers come back.
+  if (cur.hold) return stay("can't read usage until the tool refreshes its sign-in; staying");
   if (cur.unknown) {
     const since = state.unknownSince?.[cur.slot] ?? now;
     st.unknownSince = { [cur.slot]: since };
@@ -68,6 +71,7 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
 export function summarize(slot, entry) {
   const pct = (entry?.items ?? []).filter(use.hasPercent);
   if (use.isDead(entry?.error)) return { slot, used: 100, resetAt: null, unknown: false, dead: true }; // never switch to a dead login; leave it if current
+  if (entry?.error && /open \S+ once|refreshes it when you use it|token expired/i.test(entry.error)) return { slot, used: 0, resetAt: null, unknown: true, hold: true };
   if (!entry || entry.error || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };
   const worst = pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
   const t = worst.resetsAt ? Date.parse(worst.resetsAt) : NaN;

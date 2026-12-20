@@ -97,3 +97,15 @@ test('a dead login is never a target and is left like a full account', async () 
   assert.equal(d.used, 100);
   assert.equal(d.unknown, false);
 });
+
+test('usage unreadable only because the tool must refresh its token: stay, never rotate to or from it', () => {
+  const held = summarize(1, { at: Date.now(), error: 'sign-in token expired (open vibe once)' });
+  assert.equal(held.hold, true);
+  const now = Date.now();
+  const other = { slot: 2, used: 0, resetAt: null, unknown: true };
+  const d = decide({ accounts: [held, other], current: 1, now, state: { unknownSince: { 1: now - 60 * 60e3 } } });
+  assert.equal(d.switchTo, null);
+  // and a held account is never the next "unknown" pick
+  const d2 = decide({ accounts: [{ slot: 1, used: 99, resetAt: null, unknown: false }, { ...held, slot: 2 }], current: 1, now });
+  assert.equal(d2.switchTo, null);
+});
