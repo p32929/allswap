@@ -68,11 +68,19 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
 }
 
 // ── usage cache entry -> decide() account ──
-export function summarize(slot, entry) {
+export const LAST_KNOWN_MS = 60 * 60e3; // a failed check keeps the last numbers this long
+// now: when deciding. A failed check doesn't erase what we knew: numbers fetched within the last hour
+// (and whose limit hasn't reset since) still count, so one network blip can't make a full account look free.
+export function summarize(slot, entry, now = Date.now()) {
   const pct = (entry?.items ?? []).filter(use.hasPercent);
   if (use.isDead(entry?.error)) return { slot, used: 100, resetAt: null, unknown: false, dead: true }; // never switch to a dead login; leave it if current
-  if (entry?.error && /open \S+ once|refreshes it when you use it|token expired/i.test(entry.error)) return { slot, used: 0, resetAt: null, unknown: true, hold: true };
-  if (!entry || entry.error || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };
+  const resetPassed = pct.some((i) => i.resetsAt && Date.parse(i.resetsAt) <= now);
+  const recent = entry?.items && now - entry.at < LAST_KNOWN_MS && !resetPassed;
+  if (entry?.error && !(recent && pct.length)) {
+    if (/open \S+ once|refreshes it when you use it|token expired/i.test(entry.error)) return { slot, used: 0, resetAt: null, unknown: true, hold: true };
+    return { slot, used: 0, resetAt: null, unknown: true };
+  }
+  if (!entry || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };
   const worst = pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
   const t = worst.resetsAt ? Date.parse(worst.resetsAt) : NaN;
   return { slot, used: 100 - worst.percentLeft, resetAt: Number.isNaN(t) ? null : t, unknown: false };
@@ -116,7 +124,7 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       if (slots.length < 2 || !cur) continue;
       const cache = await use.fetchAll(p, slots, { ...api.usageCtx(p), cache: use.loadCache(p.id) });
       if (slots.every((s) => cache[s.number]?.items && !cache[s.number].items.some(use.hasPercent))) continue; // text-only usage (balance): nothing to balance
-      const accounts = slots.map((s) => summarize(s.number, cache[s.number]));
+      const accounts = slots.map((s) => summarize(s.number, cache[s.number], now));
       const st = states[p.id] ?? {};
       const d = decide({ accounts, current: cur.number, lastSwitchAt: st.lastSwitchAt ?? null, now, state: st });
       const me = accounts.find((a) => a.slot === cur.number);

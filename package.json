@@ -1,6 +1,6 @@
 {
   "name": "allswap",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Multi-account switcher with usage dashboard for AI coding CLIs (macOS, Linux, Windows)",
   "type": "module",
   "bin": {
@@ -8,7 +8,8 @@
     "aswap": "bin/aswap.js"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "engines": {
     "node": ">=22.5"

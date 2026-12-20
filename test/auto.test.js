@@ -109,3 +109,16 @@ test('usage unreadable only because the tool must refresh its token: stay, never
   const d2 = decide({ accounts: [{ slot: 1, used: 99, resetAt: null, unknown: false }, { ...held, slot: 2 }], current: 1, now });
   assert.equal(d2.switchTo, null);
 });
+
+test('one failed check keeps the last known numbers: two full accounts never ping-pong', () => {
+  const now = Date.parse('2026-12-20T16:29:00Z');
+  const full = (resets) => [{ label: 'month', percentLeft: 0, resetsAt: resets }];
+  const b = summarize(2, { at: now - 60e3, items: full('2026-12-22T09:43:28Z') }, now);           // live, read fine
+  const a = summarize(1, { at: now - 35 * 60e3, items: full('2027-01-08T08:10:40Z'), error: 'timed out' }, now); // this check failed
+  assert.equal(a.unknown, false);
+  assert.equal(a.used, 100);
+  assert.equal(decide({ accounts: [a, b], current: 2, now }).switchTo, null); // the 20:29 case: stay, don't jump to fayaz
+  // older than an hour, or its limit has reset since: genuinely unknown again
+  assert.equal(summarize(1, { at: now - 61 * 60e3, items: full('2027-01-08T08:10:40Z'), error: 'timed out' }, now).unknown, true);
+  assert.equal(summarize(1, { at: now - 5 * 60e3, items: full('2026-12-20T16:00:00Z'), error: 'timed out' }, now).unknown, true);
+});

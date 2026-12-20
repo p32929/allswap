@@ -1,0 +1,17 @@
+#!/bin/sh
+# Bumps the patch version (x.y.Z) in package.json on every commit, unless the commit already changes it.
+cd "$(git rev-parse --show-toplevel)" || exit 0
+ver() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).version)}catch{console.log("")}})'; }
+staged=$(git show :package.json 2>/dev/null | ver)
+head=$(git show HEAD:package.json 2>/dev/null | ver)
+[ -n "$staged" ] || exit 0
+[ "$staged" = "$head" ] || exit 0          # the version is already being changed in this commit
+if ! git diff --quiet -- package.json; then # unstaged edits in package.json: don't stage them by surprise
+  echo "pre-commit: package.json has unstaged changes; version not bumped" >&2
+  exit 0
+fi
+node -e '
+const fs = require("fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const [a, b, c] = p.version.split("-")[0].split(".").map(Number); p.version = `${a}.${b}.${c + 1}`;
+fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n"); console.error(`pre-commit: version ${p.version}`);
+' && git add package.json
