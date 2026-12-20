@@ -7,9 +7,10 @@
 // it moves to oidc. Not covered: the "sealed" token variant, a MISTRAL_API_KEY env var / ~/.vibe/.env.
 // Usage: GET api.mistral.ai/v1/billing/budget (what Vibe's /usage reads). With a key: Bearer key. With
 // oidc: Bearer <id_token> + x-external-organization-id / x-external-workspace-id from the tokens' tenant.
-// The id_token lives ~15 min and only a running Vibe refreshes it (aswap does not refresh: refresh
-// tokens are single-use and Vibe has its own cross-process lock), so non-live accounts and an idle Vibe
-// show "sign-in token expired" and fall back to the cached numbers.
+// The id_token lives ~15 min. aswap refreshes it itself (POST <issuer>/oauth2/token, public client, form body
+// grant_type=refresh_token + refresh_token + client_id). Refresh tokens rotate, so the new blob is persisted before
+// use. Vibe's cross-process lock is an flock() on a temp file, which Node cannot take, so instead the LIVE account is
+// never refreshed while Vibe runs (it does that itself); saved accounts are aswap's alone.
 // Process: a python script, so a running session is "python", not "vibe"; found via processMatch.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,6 +62,31 @@ export const budgetItems = (u) => Object.entries(u && typeof u === 'object' ? u 
   }));
 });
 
+const jwtExp = (jwt) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url')).exp;
+
+// OIDC blob string -> refreshed blob string, same shape Vibe writes (throws with a short reason)
+export async function refreshTokens(blob, { fetchFn = fetch, now = Date.now(), signal } = {}) {
+  const t = JSON.parse(blob);
+  const sig = signal ?? AbortSignal.timeout(15000);
+  const disc = await fetchFn(`${t.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { signal: sig });
+  if (!disc.ok) throw new Error(`HTTP ${disc.status} from sign-in discovery`);
+  const endpoint = (await disc.json()).token_endpoint;
+  if (!endpoint) throw new Error('sign-in discovery has no token endpoint');
+  const res = await fetchFn(endpoint, { method: 'POST', signal: sig, headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id: t.client_id }).toString() });
+  if (!res.ok) {
+    const err = await res.json().then((j) => j?.error).catch(() => null);
+    throw new Error(err === 'invalid_grant' || err === 'invalid_client' || res.status === 401 ? 'login expired, sign in again' : `token refresh failed (HTTP ${res.status})`);
+  }
+  const n = await res.json();
+  if (!n.access_token || !(Number(n.expires_in) > 0)) throw new Error('token refresh returned no token');
+  t.access_token = n.access_token;
+  t.expires_at = now / 1000 + Number(n.expires_in);
+  if (n.refresh_token) t.refresh_token = n.refresh_token;
+  if (n.id_token) { t.id_token = n.id_token; t.id_token_expires_at = jwtExp(n.id_token); }
+  return JSON.stringify(t);
+}
+
 export default {
   platforms: ['darwin'], // login lives in the macOS Keychain; Linux/Windows secret stores not mapped yet
   id: 'vibe',
@@ -71,6 +97,11 @@ export default {
   secretKeys: [OIDC.account, KEY.account],
   files: [],
   identity,
+  usable: (cred) => {
+    const v = cred?.secrets?.[OIDC.account];
+    if (v === undefined) return !!cred?.secrets?.[KEY.account]?.trim();
+    try { const t = JSON.parse(v); return !!(t.refresh_token || t.id_token); } catch { return false; }
+  },
   read() {
     const { raw, files } = readRaw();
     const email = identity(files, raw);
@@ -89,11 +120,19 @@ export default {
     const text = cred.files.mechanism ?? JSON.stringify({ version: 1, mechanism: type, source: 'explicit' }) + '\n';
     writeAtomic(MECH, text);
   },
-  async usage(cred, { signal }) {
+  async usage(cred, { signal, persist, critical, running }) {
     let headers;
     if (cred.secrets[OIDC.account]) {
-      const t = JSON.parse(cred.secrets[OIDC.account]);
-      if (t.id_token_expires_at * 1000 < Date.now() + 20000) throw new Error('sign-in token expired (open vibe once)');
+      let blob = cred.secrets[OIDC.account], t = JSON.parse(blob);
+      if (t.id_token_expires_at * 1000 < Date.now() + 60000) {
+        if (!t.refresh_token) throw new Error('login expired, sign in again');
+        if (running() && this.read()?.email === cred.email) throw new Error('token expired; Vibe refreshes it when you use it');
+        await critical((async () => {
+          blob = await refreshTokens(blob);
+          persist({ ...cred, secrets: { [OIDC.account]: blob }, raw: { [OIDC.account]: blob } }); // rotated tokens: save first
+        })());
+        t = JSON.parse(blob);
+      }
       headers = { authorization: `Bearer ${t.id_token}`, 'x-external-organization-id': t.tenant.organization_id };
       if (t.tenant.workspace_id) headers['x-external-workspace-id'] = t.tenant.workspace_id;
     } else headers = { authorization: `Bearer ${cred.secrets[KEY.account].trim()}` };
