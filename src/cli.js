@@ -161,7 +161,7 @@ function importOnce(p, live) {
 
 function adopt(p, live = readLive(p)) {
   if (supported(p)) importOnce(p, live);
-  if (!live || activeSlot(load(p.id), live.email)) return false;
+  if (!live || activeSlot(load(p.id), live.email) || acc.wasRemoved(load(p.id), live.email)) return false; // removed by the user: don't bring it back
   const r = acc.upsert(load(p.id), live.email);
   saveSlot(p, r.number, live);
   save(p.id, { ...r.data, active: r.number });
@@ -327,7 +327,9 @@ const commands = {
     const s = acc.resolve(data, arg);
     for (const a of items(p)) secrets.del(p.id, s.number, a);
     fs.rmSync(slotDir(p.id, s.number), { recursive: true, force: true });
-    save(p.id, acc.remove(data, s.number));
+    let live = null;
+    try { live = readLive(p); } catch {}
+    save(p.id, acc.remove(data, s.number, { live: live?.email?.toLowerCase() === s.email.toLowerCase() }));
     console.log(`Removed slot ${s.number}: ${s.email} (live login untouched)`);
   },
 };

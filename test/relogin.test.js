@@ -80,3 +80,18 @@ test('a switch records from → to for the dashboard arrow; staying put does not
   await quiet(() => commands.switch(q, 'a@x')); // already on it: the arrow stays as it was
   assert.deepEqual((({ from, to }) => ({ from, to }))(readLastSwitch('fake3')), { from: 2, to: 1 });
 });
+
+test('removing the account you are signed in to keeps it removed; adding it again brings it back', async () => {
+  const f = path.join(dir, 'auth4.json'), login4 = path.join(dir, 'login4.mjs');
+  fs.writeFileSync(login4, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(f)}, JSON.stringify({ email: process.env.LOGIN_AS }));`);
+  const q = { id: 'fake4', name: 'Fake4', files: [f], email: (t) => JSON.parse(t).email, loginCmd: [process.execPath, login4], processName: 'no-such-process-aswap' };
+  const { load } = await import('../src/store.js');
+  const emails = () => Object.values(load('fake4').slots).map((s) => s.email).sort();
+  fs.writeFileSync(f, JSON.stringify({ email: 'a@x' })); await quiet(() => commands.list(q));
+  fs.writeFileSync(f, JSON.stringify({ email: 'b@x' })); await quiet(() => commands.list(q)); // b@x live
+  await quiet(() => commands.remove(q, 'b@x'));
+  await quiet(() => commands.list(q)); // a dashboard reload: must not re-adopt b@x
+  assert.deepEqual(emails(), ['a@x']);
+  process.env.LOGIN_AS = 'b@x'; await quiet(() => commands.add(q)); // the user adds it back on purpose
+  assert.deepEqual(emails(), ['a@x', 'b@x']);
+});
