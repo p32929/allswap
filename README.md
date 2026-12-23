@@ -38,7 +38,7 @@ aswap
 | `u` | update aswap (shown when a new version is out) |
 | `q` | quit |
 
-With auto mode on, usage is refreshed every 7 minutes and the header counts down to the next check (`next check 4:32`); press `r` to refresh any time. Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
+With auto mode on, usage is refreshed 90 seconds after each check finishes and the header counts down to the next check (`next check 1:12`); press `r` to refresh any time. Bars show what's **left** (green) and **used** (red), plus when each limit resets (`↻`). Numbers show **% used** by default; press `p` to switch to % left (aswap remembers your choice).
 
 ## Auto mode
 
@@ -49,7 +49,7 @@ aswap auto             # keep switching automatically; prints "next check in N m
 aswap auto --dry-run   # only show what it would do
 ```
 
-Every 7 minutes, for each tool with 2+ accounts:
+Every 90 seconds (counted from the end of the previous check), for each tool with 2+ accounts:
 
 - At **95% used**, it switches to another account right away.
 - It uses the account that **resets soonest** first, so no quota goes to waste.

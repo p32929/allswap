@@ -264,8 +264,8 @@ export async function dashboard(api) {
     finally { Object.assign(console, saved); }
   }
 
-  // Auto mode in-process: same engine as `aswap auto`, one check every 7 min while the dashboard is open.
-  // The next check is scheduled 7 minutes after this one has finished (not on a fixed clock).
+  // Auto mode in-process: same engine as `aswap auto`, checks while the dashboard is open.
+  // The next check is scheduled INTERVAL_MS after this one has finished (not on a fixed clock).
   async function autoTick() {
     autoTimer = null;
     if (!autoOn || ticking || quitting) return;
@@ -291,7 +291,7 @@ export async function dashboard(api) {
   function autoToggle() {
     if (auto.lockHolder()) { msg = { ok: false, text: 'auto mode is running in another terminal (Ctrl+C there to stop it)' }; return; }
     if (auto.readSettings().auto) { auto.writeSettings({ auto: false }); autoStop(); msg = { ok: true, text: 'Auto mode off' }; return; }
-    const on = () => { auto.writeSettings({ auto: true }); autoStart(); msg = { ok: true, text: 'Auto mode on: checking every 7 min' }; };
+    const on = () => { auto.writeSettings({ auto: true }); autoStart(); msg = { ok: true, text: `Auto mode on: checking ${auto.every()} after each check` }; };
     if (auto.readSettings().notify !== null) return on();
     ask = { text: 'Show a desktop notification for each automatic switch?', yes: () => { auto.writeSettings({ notify: true }); on(); }, no: () => { auto.writeSettings({ notify: false }); on(); } };
   }
@@ -396,7 +396,7 @@ export async function dashboard(api) {
   process.stdin.off('data', onData);
   autoStop();
   auto.writeSettings({ auto: false }); // off again when the dashboard closes
-  clearInterval(ageTimer); // usage itself is only fetched by auto mode's 7-min check (or r)
+  clearInterval(ageTimer); // usage itself is only fetched by auto mode's checks (or r)
   leave();
   abort.abort();
   await Promise.allSettled([...fetches]); // let any token refresh finish writing to disk

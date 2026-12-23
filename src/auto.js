@@ -6,7 +6,8 @@ import { ROOT, writeAtomic } from './store.js';
 import * as use from './usage.js';
 import { notify } from './notify.js';
 
-export const INTERVAL_MS = 7 * 60e3;
+export const INTERVAL_MS = 90e3; // the next check starts this long after the previous one finished
+export const every = (ms = INTERVAL_MS) => (ms % 60e3 ? `${Math.round(ms / 1000)}s` : `${ms / 60e3} min`);
 export const LEVELS = [50, 75, 95]; // % used; the last one is also the hard limit
 const HARD = 95;
 const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (hard limit excepted)
@@ -151,7 +152,7 @@ export async function runAuto(api, { dryRun = false } = {}) {
   if (!dryRun) {
     if (!acquireLock()) throw new Error(`auto mode is already running (pid ${holder()}); stop it first`);
     await askNotify();
-    log(`${stamp()}  auto mode on; checking every ${INTERVAL_MS / 60000} min (Ctrl+C to stop)`);
+    log(`${stamp()}  auto mode on; checking ${every()} after each check (Ctrl+C to stop)`);
   }
   let stop = false, wake;
   const onSig = () => { stop = true; wake?.(); };
@@ -162,7 +163,7 @@ export async function runAuto(api, { dryRun = false } = {}) {
       if (dryRun || stop) break;
       const next = Date.now() + INTERVAL_MS; // wait, saying once a minute how long until the next check
       await new Promise((r) => {
-        const tick = setInterval(() => { const m = Math.round((next - Date.now()) / 60e3); if (m > 0) console.log(`${stamp()}  next check in ${m} min`); }, 60e3);
+        const tick = setInterval(() => { const ms = next - Date.now(); if (ms > 1000) console.log(`${stamp()}  next check in ${every(Math.round(ms / 1000) * 1000)}`); }, 60e3);
         const done = () => { clearTimeout(t); clearInterval(tick); r(); };
         const t = setTimeout(done, INTERVAL_MS);
         wake = done;
