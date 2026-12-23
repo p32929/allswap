@@ -14,7 +14,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Vibe: the browser sign-in token is refreshed, and new tokens are saved first, so the login keeps working.
 - Auto mode no longer switches away from an account whose usage can't be read only because the tool needs to refresh its token.
-- Docs: an OpenStore footer in the README.
 
 ## [0.3.2] - 2026-12-20
 
