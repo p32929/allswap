@@ -5,7 +5,7 @@ import * as use from './usage.js';
 import * as auto from './auto.js';
 import { notify } from './notify.js';
 import * as upd from './update.js';
-import { readLastSwitch } from './store.js';
+import { readLastSwitch, load } from './store.js';
 import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
@@ -119,15 +119,18 @@ export async function dashboard(api) {
   let autoOn = false, autoTimer = null, ticking = false, autoRun = null, update = upd.available(), checkedAt = null, nextCheckAt = null;
   const abort = new AbortController();
 
-  function reload() { // accounts, live login and running processes for every tool
+  // quick: only what aswap saved itself (no Keychain reads, no process checks), so the list shows at once;
+  // the active account is the last one aswap knew of. A full reload follows.
+  function reload({ quick = false } = {}) { // accounts, live login and running processes for every tool
     const caches = Object.fromEntries(groups.map((g) => [g.p.id, g.cache]));
     groups = Object.values(api.providers).map((p) => {
       let live = null;
-      try { live = api.readLive(p); api.adopt?.(p, live); } catch {} // unsaved live login -> saved, so it shows
+      if (quick) { try { const d = load(p.id); live = d.slots[d.active] ?? null; } catch {} }
+      else try { live = api.readLive(p); api.adopt?.(p, live); } catch {} // unsaved live login -> saved, so it shows
       const email = live?.email?.toLowerCase();
       let slots = [], note = null;
       try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
-      return { p, slots, note, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+      return { p, slots, note, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel], was = sel;
     rows = buildRows(groups);
@@ -344,10 +347,11 @@ export async function dashboard(api) {
   readline.emitKeypressEvents(keys);
   enter();
   loading('Loading accounts…');
-  reload();
+  reload({ quick: true }); // the saved list and last usage first: drawn before any slow Keychain read
   const onResize = () => draw();
   out.on('resize', onResize);
-  refreshUsage();
+  pending++; draw(); // header says "checking…" until the full reload and usage refresh have started
+  setTimeout(() => { pending--; if (quitting) return; reload(); draw(); refreshUsage(); }, 10);
   upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
   auto.writeSettings({ auto: false }); // auto mode is never remembered: it starts off and t turns it on for this session
   let beat = 0; // redraw each second while auto counts down (the header timer), else once a minute (ages)

@@ -39,7 +39,7 @@ switch ($env:ASWAP_OP) {
 }`;
 
 // exec(cmd, args, { input, env }) -> { status, stdout, stderr, error }  (spawnSync-shaped; injectable for tests)
-const realExec = (cmd, args, o = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 15000, ...o });
+const realExec = (cmd, args, o = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 6000, ...o }); // a stuck store (e.g. a hidden access prompt) must not freeze aswap
 
 // OS backends: { get(name)->string|null, set(name, v), del(name), probe()->bool } over a full account string.
 export function osBackend(platform, exec = realExec, env = process.env) {
