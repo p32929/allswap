@@ -51,10 +51,10 @@ aswap auto --dry-run   # only show what it would do
 
 Every 90 seconds (counted from the end of the previous check), for each tool with 2+ accounts:
 
-- At **95% used**, it switches to another account right away.
-- It uses the account that **resets soonest** first, so no quota goes to waste.
-- Accounts that reset at about the same time are used evenly: 50%, then 75%, then 95%.
-- It waits at least **45 minutes** between normal switches.
+- **Accounts never run out.** It leaves an account before its limit: at **85% used** for short windows (5-hour, daily) and **90%** for weekly/monthly ones, and earlier when its pace says it would get there within ~10 minutes.
+- It uses the account that **resets soonest** first, so no quota goes to waste, unless that account is almost full and another has far more room.
+- Accounts that reset at about the same time are used evenly: 50%, then 75%, then each up to its limit.
+- At least **45 minutes** between normal switches (leaving an account about to run out never waits).
 - If a tool is running when it switches, it tells you to restart it. Desktop notifications are optional (asked once).
 
 ## Commands

@@ -6,7 +6,7 @@ import { notifyCommand } from '../src/notify.js';
 const MIN = 60e3, H = 60 * MIN, T0 = Date.parse('2026-12-18T12:00:00Z');
 const acct = (slot, used, resetAt = null, unknown = false) => ({ slot, used, resetAt, unknown });
 
-test('equal resets from 0: levels 50 -> 75 -> 95, alternating', () => {
+test('equal resets from 0: levels 50 -> 75, then each up to its limit (90%), alternating', () => {
   const used = { 1: 0, 2: 0 }, reset = T0 + 3 * H;
   let cur = 1, state = {}, last = null, now = T0;
   const seq = [];
@@ -16,7 +16,7 @@ test('equal resets from 0: levels 50 -> 75 -> 95, alternating', () => {
     state = d.state;
     if (d.switchTo) { seq.push(`${cur}@${used[cur]}`); cur = d.switchTo; last = now; }
   }
-  assert.deepEqual(seq, ['1@50', '2@50', '1@75', '2@75', '1@95']); // then B climbs to 95 too: all at the limit, nowhere to go
+  assert.deepEqual(seq, ['1@50', '2@50', '1@75', '2@75', '1@90']); // then B climbs to 90 too: all at the limit, nowhere to go
 });
 
 test('small fast-reset A vs big weekly B: use A, B is the reserve, 45 min gap', () => {
@@ -73,7 +73,8 @@ test('a single account (or unknown current slot): nothing to do', () => {
 test('summarize: most used item and its reset; unknown without numbers', () => {
   const r = new Date(T0 + H).toISOString();
   const e = { at: T0, items: [{ label: '5h', percentLeft: 80, resetsAt: null }, { label: 'wk', percentLeft: 30, resetsAt: r }, { label: 'x', text: '$1' }] };
-  assert.deepEqual(summarize(4, e), { slot: 4, used: 70, resetAt: T0 + H, unknown: false });
+  // 5h is a short window (limit 85); "wk" resets within 6h, so it's short too: room = min(85-20, 85-70) = 15
+  assert.deepEqual(summarize(4, e, T0), { slot: 4, used: 70, room: 15, resetAt: T0 + H, unknown: false });
   assert.equal(summarize(4, undefined).unknown, true);
   assert.equal(summarize(4, { ...e, error: 'timed out' }).unknown, true);
   assert.equal(summarize(4, { at: T0, items: [{ label: 'b', text: '$1' }] }).unknown, true);
@@ -121,4 +122,38 @@ test('one failed check keeps the last known numbers: two full accounts never pin
   // older than an hour, or its limit has reset since: genuinely unknown again
   assert.equal(summarize(1, { at: now - 61 * 60e3, items: full('2027-01-08T08:10:40Z'), error: 'timed out' }, now).unknown, true);
   assert.equal(summarize(1, { at: now - 5 * 60e3, items: full('2026-12-20T16:00:00Z'), error: 'timed out' }, now).unknown, true);
+});
+
+
+test('never runs out: leaves when the pace says it would hit the limit within ~10 min, even inside the 45-min gap', () => {
+  const reset = T0 + 3 * H, other = acct(2, 20, reset);
+  let state = {}, d;
+  // fast burn: +4%/min from 60%
+  for (let m = 0, used = 60; m <= 4; m++, used += 4) {
+    d = decide({ accounts: [{ ...acct(1, used, reset), room: 90 - used }, other], current: 1, lastSwitchAt: T0, now: T0 + m * MIN, state });
+    state = d.state;
+    if (d.switchTo) break;
+  }
+  assert.equal(d.switchTo, 2); // at ~76%: (90-76)/4 = 3.5 min left
+  assert.match(d.reason, /would reach its limit in ~\d+ min/);
+  // slow burn at the same level: stays
+  state = {};
+  for (let m = 0, used = 70; m <= 4; m++, used += 0.2) d = decide({ accounts: [{ ...acct(1, used, reset), room: 90 - used }, other], current: 1, lastSwitchAt: T0, now: T0 + m * MIN, state: (state = d?.state ?? {}) });
+  assert.equal(d.switchTo, null);
+});
+
+test('a short (5h) window is left at 85%, a weekly one used to 90%', () => {
+  const now = T0, soon = new Date(T0 + 2 * H).toISOString(), week = new Date(T0 + 5 * 24 * H).toISOString();
+  const a5 = summarize(1, { at: now, items: [{ label: '5h', percentLeft: 14, resetsAt: soon }] }, now); // 86% used
+  const b = summarize(2, { at: now, items: [{ label: 'week', percentLeft: 60, resetsAt: week }] }, now);
+  assert.ok(a5.room <= 0);
+  assert.equal(decide({ accounts: [a5, b], current: 1, lastSwitchAt: T0 - 5 * MIN, now }).switchTo, 2);
+  const aw = summarize(1, { at: now, items: [{ label: 'week', percentLeft: 14, resetsAt: week }] }, now); // 86% used, weekly
+  assert.ok(aw.room > 0);
+});
+
+test('almost full and another account has far more room: leaves even though it resets sooner', () => {
+  const d = decide({ accounts: [{ ...acct(1, 84, T0 + 2 * H), room: 6 }, { ...acct(2, 10, T0 + 5 * 24 * H), room: 80 }], current: 1, lastSwitchAt: null, now: T0 });
+  assert.equal(d.switchTo, 2);
+  assert.match(d.reason, /almost at its limit/);
 });

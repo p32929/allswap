@@ -8,16 +8,30 @@ import { notify } from './notify.js';
 
 export const INTERVAL_MS = 90e3; // the next check starts this long after the previous one finished
 export const every = (ms = INTERVAL_MS) => (ms % 60e3 ? `${Math.round(ms / 1000)}s` : `${ms / 60e3} min`);
-export const LEVELS = [50, 75, 95]; // % used; the last one is also the hard limit
-const HARD = 95;
-const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (hard limit excepted)
+// Limits auto mode never lets an account pass (% used). A short window (5-hour, daily: it resets within
+// hours) is left earlier; long windows (week, month) are used further. Both stay well under 100%, because a
+// check can land a few minutes late and a running tool picks up a switch only at its next token refresh.
+export const LIMIT = 90, SHORT_LIMIT = 85;
+export const LEVELS = [50, 75]; // balancing between accounts that reset together; after 75 the limit applies
+const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (leaving an account about to run out excepted)
 const SIMILAR = 60 * 60e3;   // resets this close count as "the same time"
 const UNKNOWN_MS = 7 * 60e3 - 30e3; // an unknown account is kept ~7 min (30s slack: the check that switched ran a bit before `now`)
+const ETA_MS = 10 * 60e3;    // leave an account that will reach its limit within this long at its current pace
+const NEAR = 10;             // a target needs at least this many points of room
+const BETTER = 30;           // an almost-full account is left for one with this much more room, even if it resets later
+const HIST_MS = 30 * 60e3;   // how far back the pace is measured
 
-// accounts: [{ slot, used, resetAt (ms|null), unknown }]. state: { unknownSince, level, levelSlot } (copied, never mutated).
-// -> { switchTo: slot|null, reason, state }
+// accounts: [{ slot, used, room?, resetAt (ms|null), unknown }]. room = points left before its own limit
+// (from summarize; LIMIT - used when missing). state: { unknownSince, level, levelSlot, hist } (copied, never
+// mutated). -> { switchTo: slot|null, reason, state }
 export function decide({ accounts, current, lastSwitchAt = null, now, state = {} }) {
   const st = { ...state, unknownSince: {} };
+  // usage history per account (for the pace): [[time, used], …] over the last 30 min
+  st.hist = {};
+  for (const a of accounts) {
+    const h = (state.hist?.[a.slot] ?? []).filter(([t]) => now - t <= HIST_MS && t < now);
+    st.hist[a.slot] = a.unknown || a.dead ? h : [...h, [now, a.used]].slice(-40);
+  }
   const stay = (reason) => ({ switchTo: null, reason, state: st });
   const cur = accounts.find((a) => a.slot === current);
   if (accounts.length < 2 || !cur) return stay('needs 2+ saved accounts');
@@ -26,9 +40,13 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
     delete st.level; delete st.levelSlot;
     return { switchTo: a.slot, reason, state: st };
   };
+  const room = (a) => a.room ?? LIMIT - a.used;
   const key = (a) => a.resetAt ?? Infinity; // no known reset = the farthest one
   const best = (list) => [...list].sort((a, b) => key(a) - key(b) || a.used - b.used || a.slot - b.slot)[0]; // soonest reset: its quota would be wasted first
-  const known = accounts.filter((a) => a !== cur && !a.unknown && a.used < HARD);
+  const roomiest = (list) => [...list].sort((a, b) => room(b) - room(a) || a.slot - b.slot)[0];
+  const others = accounts.filter((a) => a !== cur && !a.unknown && !a.dead);
+  const known = others.filter((a) => room(a) >= NEAR);             // good targets
+  const open = others.filter((a) => room(a) > 0);                  // still under their limit
   const sorted = [...accounts].sort((a, b) => a.slot - b.slot);
   const nextUnknown = () => { // round-robin: the next unknown account after the current one
     for (let k = 1; k < sorted.length; k++) { const a = sorted[(sorted.indexOf(cur) + k) % sorted.length]; if (a.unknown && !a.hold) return a; }
@@ -44,27 +62,40 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
     const to = (known.length && best(known)) || nextUnknown();
     return to ? go(to, 'no usage numbers for 7+ min; moving to the next account') : stay('no usage numbers and nowhere to go');
   }
-  if (cur.used >= HARD) {
-    const to = (known.length && best(known)) || nextUnknown();
-    return to ? go(to, `hard limit (${Math.round(cur.used)}% used)`) : stay('all accounts at the limit; waiting for a reset');
+
+  // Never let it run out: leave now if it's at its limit, or will be within ~10 min at its current pace.
+  const h = st.hist[cur.slot], first = h.find(([t]) => now - t >= 3 * 60e3) ?? null; // pace over ≥ 3 min
+  const pace = first ? (cur.used - first[1]) / ((now - first[0]) / 60e3) : 0; // points per minute
+  const eta = pace > 0 ? room(cur) / pace : Infinity; // minutes until its limit
+  if (room(cur) <= 0 || eta * 60e3 <= ETA_MS) {
+    const why = room(cur) <= 0 ? `limit reached (${Math.round(cur.used)}% used)` : `would reach its limit in ~${Math.max(1, Math.round(eta))} min (+${pace.toFixed(1)}%/min)`;
+    const to = (known.length && best(known)) || (open.length && roomiest(open)) || nextUnknown();
+    if (to && (to.unknown || room(to) > room(cur))) return go(to, why);
+    return stay(room(cur) <= 0 ? 'all accounts at the limit; waiting for a reset' : `${why}; no account with more room`);
+  }
+
+  if (lastSwitchAt != null && now - lastSwitchAt < MIN_GAP) return stay('switched less than 45 min ago');
+  // Almost full, and another account has far more room: go, even if this one resets sooner.
+  if (room(cur) < NEAR) {
+    const to = roomiest(known);
+    if (to && room(to) >= room(cur) + BETTER) return go(to, `almost at its limit (${Math.round(cur.used)}% used); ${Math.round(room(to))} points of room elsewhere`);
   }
 
   // Accounts whose reset comes (about) first, current one included.
   const pool = [cur, ...known];
-  const first = Math.min(...pool.map(key));
-  const soon = pool.filter((a) => key(a) === first || key(a) - first <= SIMILAR);
+  const firstReset = Math.min(...pool.map(key));
+  const soon = pool.filter((a) => key(a) === firstReset || key(a) - firstReset <= SIMILAR);
   if (soon.includes(cur) && soon.length > 1) { // level balancing starts a new round each time we land on an account
     if (state.levelSlot !== cur.slot || state.level == null) {
       const low = Math.min(...soon.map((a) => a.used));
-      st.levelSlot = cur.slot; st.level = LEVELS.find((l) => l > low) ?? HARD;
+      st.levelSlot = cur.slot; st.level = LEVELS.find((l) => l > low) ?? Infinity; // past the last level: until its limit
     }
   }
-  if (lastSwitchAt != null && now - lastSwitchAt < MIN_GAP) return stay('switched less than 45 min ago');
   if (!soon.includes(cur)) return go(best(soon), 'use it before you lose it: resets sooner');
   if (soon.length < 2) return stay('nothing better');
-  if (cur.used < st.level) return stay(`balancing: below ${st.level}%`);
+  if (cur.used < st.level) return stay(st.level === Infinity ? 'using it up to its limit' : `balancing: below ${st.level}%`);
   const to = soon.filter((a) => a !== cur).sort((a, b) => a.used - b.used || a.slot - b.slot)[0];
-  if (to.used > cur.used) { st.level = LEVELS.find((l) => l > cur.used) ?? HARD; return stay('the others are used more'); }
+  if (to.used > cur.used) { st.level = LEVELS.find((l) => l > cur.used) ?? Infinity; return stay('the others are used more'); }
   return go(to, `balancing: reached ${st.level}%`);
 }
 
@@ -74,7 +105,7 @@ export const LAST_KNOWN_MS = 60 * 60e3; // a failed check keeps the last numbers
 // (and whose limit hasn't reset since) still count, so one network blip can't make a full account look free.
 export function summarize(slot, entry, now = Date.now()) {
   const pct = (entry?.items ?? []).filter(use.hasPercent);
-  if (use.isDead(entry?.error)) return { slot, used: 100, resetAt: null, unknown: false, dead: true }; // never switch to a dead login; leave it if current
+  if (use.isDead(entry?.error)) return { slot, used: 100, room: -100, resetAt: null, unknown: false, dead: true }; // never switch to a dead login; leave it if current
   const resetPassed = pct.some((i) => i.resetsAt && Date.parse(i.resetsAt) <= now);
   const recent = entry?.items && now - entry.at < LAST_KNOWN_MS && !resetPassed;
   if (entry?.error && !(recent && pct.length)) {
@@ -84,7 +115,11 @@ export function summarize(slot, entry, now = Date.now()) {
   if (!entry || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };
   const worst = pct.reduce((a, b) => (b.percentLeft < a.percentLeft ? b : a));
   const t = worst.resetsAt ? Date.parse(worst.resetsAt) : NaN;
-  return { slot, used: 100 - worst.percentLeft, resetAt: Number.isNaN(t) ? null : t, unknown: false };
+  // room: points left before the nearest of its limits; a short window (5h/daily, or resetting within 6h)
+  // gets the earlier SHORT_LIMIT.
+  const short = (i) => /^(\d+h|5h|session|hour|day|daily)\b/i.test(i.label) || (i.resetsAt && Date.parse(i.resetsAt) - now < 6 * 3600e3);
+  const room = Math.min(...pct.map((i) => (short(i) ? SHORT_LIMIT : LIMIT) - (100 - i.percentLeft)));
+  return { slot, used: 100 - worst.percentLeft, room, resetAt: Number.isNaN(t) ? null : t, unknown: false };
 }
 
 // ── files: settings, per-tool state, lock, log ──
