@@ -116,7 +116,7 @@ export async function dashboard(api) {
   const out = process.stdout;
   let groups = [], rows = [], sel = 0, top = 0, wheeled = false, msg = null, ask = null, pending = 0, quitting = false;
   const fetches = new Set();
-  let autoOn = false, autoTimer = null, ticking = false, update = upd.available(), checkedAt = null, nextCheckAt = null;
+  let autoOn = false, autoTimer = null, ticking = false, autoRun = null, update = upd.available(), checkedAt = null, nextCheckAt = null;
   const abort = new AbortController();
 
   function reload() { // accounts, live login and running processes for every tool
@@ -274,7 +274,8 @@ export async function dashboard(api) {
     ticking = true;
     try {
       await Promise.allSettled([...fetches]); // never refresh the same tokens twice at once
-      const events = await auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine });
+      autoRun = auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine, signal: abort.signal });
+      const events = await autoRun;
       for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
       for (const g of groups) g.cache = use.loadCache(g.p.id); // the check fetched fresh usage: show it
       checkedAt = Date.now();
@@ -397,7 +398,12 @@ export async function dashboard(api) {
   autoStop();
   auto.writeSettings({ auto: false }); // off again when the dashboard closes
   clearInterval(ageTimer); // usage itself is only fetched by auto mode's checks (or r)
+  abort.abort(); // stop usage checks that haven't started; ones mid token-refresh finish saving first
+  const pendingWork = [...fetches, ...(ticking && autoRun ? [autoRun] : [])];
   leave();
-  abort.abort();
-  await Promise.allSettled([...fetches]); // let any token refresh finish writing to disk
+  if (pendingWork.length) {
+    out.write(dim('aswap: finishing a usage check before quitting (so no refreshed login is lost)…'));
+    await Promise.allSettled(pendingWork);
+    out.write('\r\x1b[K');
+  }
 }

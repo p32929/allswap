@@ -112,9 +112,10 @@ export async function askNotify() {
 
 // One pass over every tool with 2+ saved accounts. Returns the switches made (or planned, with dryRun).
 // api: { providers, readLive, adopt, usageCtx, runningPids, commands }
-export async function check(api, { dryRun = false, now = Date.now(), log = () => {} } = {}) {
+export async function check(api, { dryRun = false, now = Date.now(), log = () => {}, signal } = {}) { // signal: stop early (quitting)
   const states = readJson('auto-state.json', {}), events = [];
   for (const p of Object.values(api.providers)) {
+    if (signal?.aborted) break;
     if (!p.usage) continue;
     try {
       let live = null;
@@ -123,7 +124,8 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       try { slots = api.slots(p); } catch { continue; } // e.g. a tool this OS does not support
       const cur = live && slots.find((s) => s.email.toLowerCase() === live.email.toLowerCase());
       if (slots.length < 2 || !cur) continue;
-      const cache = await use.fetchAll(p, slots, { ...api.usageCtx(p), cache: use.loadCache(p.id) });
+      const cache = await use.fetchAll(p, slots, { ...api.usageCtx(p), cache: use.loadCache(p.id), signal });
+      if (signal?.aborted) break; // never decide on a half-finished check
       if (slots.every((s) => cache[s.number]?.items && !cache[s.number].items.some(use.hasPercent))) continue; // text-only usage (balance): nothing to balance
       const accounts = slots.map((s) => summarize(s.number, cache[s.number], now));
       const st = states[p.id] ?? {};
