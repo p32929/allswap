@@ -101,7 +101,7 @@ test('runningPids: pgrep on Linux, PowerShell on Windows (listing cached), failu
   assert.deepEqual(lin, [5, 6]);
   assert.deepEqual(calls[0], ['pgrep', '-x', 'codex']);
   runningPids({ processName: 'a', processMatch: '/a( |$)' }, { platform: 'linux', exec: (c, a) => { calls.push([c, ...a]); return { status: 1, stdout: '' }; } });
-  assert.deepEqual(calls[1], ['pgrep', '-f', '/a( |$)']);
+  assert.deepEqual(calls.filter((c) => c[0] === 'pgrep')[1], ['pgrep', '-f', '/a( |$)']);
   let n = 0;
   const exec = () => { n++; return { status: 0, stdout: '[{"ProcessId":77,"Name":"codex.exe","CommandLine":"codex.exe"}]' }; };
   const t = 10_000_000;

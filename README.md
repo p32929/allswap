@@ -42,6 +42,8 @@ With auto mode on, usage is refreshed 90 seconds after each check finishes and t
 
 ## Auto mode
 
+Only one aswap runs at a time: while the dashboard or `aswap auto` is open, a second one says so and exits.
+
 Press `t` in the dashboard, or run it in a terminal:
 
 ```sh

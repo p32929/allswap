@@ -110,6 +110,22 @@ function usageCell(g, s, pending, L) { // -> lines (the first goes next to the e
   return out;
 }
 
+// Give the terminal back (restore) when aswap is ended from outside or crashes. Returns a function that
+// removes the handlers. SIGKILL can't be caught.
+export function restoreOnDeath(restore, proc = process) {
+  const safe = () => { try { restore(); } catch {} }; // the terminal may already be gone
+  const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map((sig) => [sig, () => {
+    if (proc.listenerCount(sig) > 1) return; // someone else owns it (Ctrl+C in a tool's login)
+    safe();
+    off();
+    proc.kill(proc.pid, sig); // die the normal way
+  }]);
+  handlers.push(['uncaughtExceptionMonitor', safe], ['exit', safe]); // the monitor runs before node prints the error
+  const off = () => handlers.forEach(([e, h]) => proc.off(e, h));
+  handlers.forEach(([e, h]) => proc.on(e, h));
+  return off;
+}
+
 // ── the interactive part ──
 // api: { providers, readLive, adopt, usageCtx, runningPids, closeProcs, commands }
 export async function dashboard(api) {
@@ -118,6 +134,12 @@ export async function dashboard(api) {
   const fetches = new Set();
   let autoOn = false, autoTimer = null, ticking = false, autoRun = null, update = upd.available(), checkedAt = null, nextCheckAt = null;
   const abort = new AbortController();
+
+  if (!auto.acquireLock()) {
+    console.error(`aswap is already open in another terminal (pid ${auto.lockHolder()})`);
+    process.exitCode = 1;
+    return;
+  }
 
   // quick: only what aswap saved itself (no Keychain reads, no process checks), so the list shows at once;
   // the active account is the last one aswap knew of. A full reload follows.
@@ -156,10 +178,9 @@ export async function dashboard(api) {
     const emailW = Math.min(32, longest, W < 100 ? Math.max(14, Math.floor(W * 0.3)) : 32) + 1;
     const accounts = groups.reduce((n, g) => n + g.slots.length, 0);
     const lines = [];
-    const terminal = auto.lockHolder() !== null; // `aswap auto` in a terminal owns the engine
     const on = auto.readSettings().auto;
     // header: name + version left; what the numbers mean and auto on/off right
-    const tag = terminal ? green('auto on (terminal)') : on ? green(bold('auto on')) : dim('auto off');
+    const tag = on ? green(bold('auto on')) : dim('auto off');
     const secs = nextCheckAt && Math.max(0, Math.round((nextCheckAt - Date.now()) / 1000));
     const countdown = autoOn && nextCheckAt && !ticking ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : '';
     const checked = pending || ticking ? dim('checking…') : countdown ? `${dim('next check')} ${cyan(countdown)}` : checkedAt ? dim(`checked ${use.ageText(checkedAt)}`) : '';
@@ -272,7 +293,6 @@ export async function dashboard(api) {
   async function autoTick() {
     autoTimer = null;
     if (!autoOn || ticking || quitting) return;
-    if (!auto.acquireLock()) { schedule(); return; }
     nextCheckAt = null;
     ticking = true;
     try {
@@ -291,9 +311,8 @@ export async function dashboard(api) {
     autoTimer = setTimeout(autoTick, auto.INTERVAL_MS);
   }
   const autoStart = () => { autoOn = true; autoTick(); };
-  const autoStop = () => { autoOn = false; clearTimeout(autoTimer); autoTimer = null; nextCheckAt = null; auto.releaseLock(); };
+  const autoStop = () => { autoOn = false; clearTimeout(autoTimer); autoTimer = null; nextCheckAt = null; };
   function autoToggle() {
-    if (auto.lockHolder()) { msg = { ok: false, text: 'auto mode is running in another terminal (Ctrl+C there to stop it)' }; return; }
     if (auto.readSettings().auto) { auto.writeSettings({ auto: false }); autoStop(); msg = { ok: true, text: 'Auto mode off' }; return; }
     const on = () => { auto.writeSettings({ auto: true }); autoStart(); msg = { ok: true, text: `Auto mode on: checking ${auto.every()} after each check` }; };
     if (auto.readSettings().notify !== null) return on();
@@ -345,6 +364,7 @@ export async function dashboard(api) {
   };
   process.stdin.on('data', onData);
   readline.emitKeypressEvents(keys);
+  const offDeath = restoreOnDeath(() => { leave(); auto.releaseLock(); });
   enter();
   loading('Loading accounts…');
   reload({ quick: true }); // the saved list and last usage first: drawn before any slow Keychain read
@@ -410,4 +430,6 @@ export async function dashboard(api) {
     await Promise.allSettled(pendingWork);
     out.write('\r\x1b[K');
   }
+  offDeath();
+  auto.releaseLock(); // last: no second aswap while a refreshed login is still being saved
 }

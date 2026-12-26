@@ -114,21 +114,9 @@ function liveOrThrow(p) {
 
 // Running processes of a tool: exact process name (pgrep -x) by default; providers whose tool runs
 // under an interpreter (node/python scripts) set `processMatch`, a regex on the full command line
-// (pgrep -f). Never ourselves or our parent.
+// (pgrep -f). Never ourselves or an ancestor.
 const runningPids = (p) => (supported(p) ? procs.runningPids(p) : []);
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// SIGTERM, poll up to ~3s, SIGKILL leftovers. Returns { term, kill } pid lists.
-async function closeProcs(pids) {
-  const send = (sig, list) => list.forEach((n) => { try { process.kill(n, sig); } catch {} });
-  send('SIGTERM', pids);
-  for (let i = 0; i < 30 && pids.some(alive); i++) await sleep(100);
-  const left = pids.filter(alive);
-  send('SIGKILL', left);
-  if (left.length) await sleep(200);
-  return { term: pids.filter((n) => !left.includes(n)), kill: left };
-}
+const { closeProcs } = procs;
 
 function warnIfRunning(p) {
   const pids = runningPids(p);

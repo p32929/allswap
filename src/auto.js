@@ -128,10 +128,20 @@ const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'u
 export const readSettings = () => ({ auto: false, notify: null, ...readJson('settings.json', {}) });
 export const writeSettings = (patch) => writeAtomic(file('settings.json'), JSON.stringify({ ...readSettings(), ...patch }, null, 2) + '\n');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-// pid of ANOTHER live process holding the auto lock, else null
-export const lockHolder = () => { try { const pid = Number(fs.readFileSync(file('auto.lock'), 'utf8').trim()); return pid && pid !== process.pid && alive(pid) ? pid : null; } catch { return null; } };
-const holder = lockHolder;
-export function acquireLock() { if (holder()) return false; writeAtomic(file('auto.lock'), String(process.pid)); return true; }
+// One aswap at a time (the dashboard or `aswap auto`): auto.lock holds its pid. Two would switch and refresh
+// the same logins behind each other's back.
+// pid of ANOTHER live process holding the lock, else null
+export const lockHolder = () => { try { const pid = Number(fs.readFileSync(file('auto.lock'), 'utf8').trim()); return pid > 0 && pid !== process.pid && alive(pid) ? pid : null; } catch { return null; } };
+export function acquireLock() {
+  fs.mkdirSync(ROOT, { recursive: true, mode: 0o700 });
+  for (let tries = 0; tries < 2; tries++) {
+    try { fs.writeFileSync(file('auto.lock'), String(process.pid), { flag: 'wx', mode: 0o600 }); return true; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    if (lockHolder()) return false;
+    // ponytail: left by a dead process. Two starting in the same instant on a stale lock could both get it.
+    fs.rmSync(file('auto.lock'), { force: true });
+  }
+  return false;
+}
 export function releaseLock() { try { if (Number(fs.readFileSync(file('auto.lock'), 'utf8')) === process.pid) fs.rmSync(file('auto.lock'), { force: true }); } catch {} }
 export const stamp = (t = Date.now()) => new Date(t).toLocaleString('sv-SE');
 export function logLine(s) { try { fs.appendFileSync(file('auto.log'), s + '\n', { mode: 0o600 }); } catch {} }
@@ -187,13 +197,14 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
 export async function runAuto(api, { dryRun = false } = {}) {
   const log = (s) => { console.log(s); if (!dryRun) logLine(s); };
   if (!dryRun) {
-    if (!acquireLock()) throw new Error(`auto mode is already running (pid ${holder()}); stop it first`);
+    if (!acquireLock()) throw new Error(`already open in another terminal (pid ${lockHolder()})`);
+    process.on('exit', releaseLock);
     await askNotify();
     log(`${stamp()}  auto mode on; checking ${every()} after each check (Ctrl+C to stop)`);
   }
   let stop = false, wake;
   const onSig = () => { stop = true; wake?.(); };
-  process.on('SIGINT', onSig); process.on('SIGTERM', onSig);
+  process.on('SIGINT', onSig); process.on('SIGTERM', onSig); process.on('SIGHUP', onSig);
   try {
     do {
       for (const e of await check(api, { dryRun, log })) if (readSettings().notify) notify(e.text);
@@ -206,5 +217,5 @@ export async function runAuto(api, { dryRun = false } = {}) {
         wake = done;
       });
     } while (!stop);
-  } finally { releaseLock(); process.off('SIGINT', onSig); process.off('SIGTERM', onSig); if (!dryRun) logLine(`${stamp()}  auto mode stopped`); }
+  } finally { releaseLock(); process.off('SIGINT', onSig); process.off('SIGTERM', onSig); process.off('SIGHUP', onSig); process.off('exit', releaseLock); if (!dryRun) logLine(`${stamp()}  auto mode stopped`); }
 }
