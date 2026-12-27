@@ -116,7 +116,7 @@ export default {
     const peaks = readPeaks();
     const { percent, peak } = percentLeft(n, body.isDepleted, peaks[id]);
     if (peak && peak !== peaks[id]) writeAtomic(peakFile(), JSON.stringify({ ...readPeaks(), [id]: peak }, null, 2) + '\n');
-    const items = [{ label: 'credits', percentLeft: percent, resetsAt: null, note: usd(n) }];
+    const items = [{ label: 'credits', percentLeft: percent, resetsAt: null, note: percent === 0 ? `${usd(n)}, free models only` : usd(n) }]; // free models (kilo-auto/free) still answer at $0
     const q = new URLSearchParams({ batch: '1', input: JSON.stringify({ 0: null }) });
     const pass = await fetch(`https://api.kilo.ai/api/trpc/kiloPass.getState?${q}`, { signal, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'aswap' } })
       .then((x) => (x.ok ? x.json() : null)).then(passItem).catch(() => null); // optional: no pass / endpoint trouble just means no pass item

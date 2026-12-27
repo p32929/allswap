@@ -117,7 +117,7 @@ export function creditItems(u) {
     const kind = b?.resourceType === 'CREDIT' ? 'credits' : b?.resourceType === 'AGENTIC_REQUEST' ? 'requests' : String(b?.resourceType ?? '').toLowerCase().replace(/_/g, ' ').slice(0, 12);
     if (kind && limit > 0 && typeof used === 'number' && !items.some((i) => i.label === kind)) {
       const reset = u.nextDateReset ?? b.nextDateReset;
-      items.push({ label: kind, percentLeft: pct(used, limit), resetsAt: iso(reset), note: `${money(used)}/${limit}` });
+      items.push({ label: kind, percentLeft: pct(used, limit), resetsAt: iso(reset), note: `${money(used)}/${limit} used` });
     }
     const extras = [...(b?.freeTrialInfo && b.freeTrialInfo.freeTrialStatus !== 'EXPIRED' ? [{ ...b.freeTrialInfo, expiresAt: b.freeTrialInfo.freeTrialExpiry }] : []),
       ...(Array.isArray(b?.bonuses) ? b.bonuses.filter((x) => x && (!x.status || x.status === 'ACTIVE')) : [])];
@@ -130,10 +130,10 @@ export function creditItems(u) {
     }
   }
   if (!items.length) throw new Error('unexpected usage response');
-  if (bonus.limit > 0) items.push({ label: 'bonus', percentLeft: pct(bonus.used, bonus.limit), resetsAt: Number.isFinite(bonus.end) ? iso(bonus.end) : null, note: `${money(bonus.used)}/${bonus.limit}` });
+  if (bonus.limit > 0) items.push({ label: 'bonus', percentLeft: pct(bonus.used, bonus.limit), resetsAt: Number.isFinite(bonus.end) ? iso(bonus.end) : null, note: `${money(bonus.used)}/${bonus.limit} used` });
   const o = list.find((b) => b?.resourceType === 'CREDIT') ?? list[0];
   const cap = o?.overageCapWithPrecision ?? o?.overageCap, over = o?.currentOveragesWithPrecision ?? o?.currentOverages ?? 0;
-  if (u.overageConfiguration?.overageStatus === 'ENABLED' && cap > 0) items.push({ label: 'overage', percentLeft: pct(over, cap), resetsAt: iso(u.nextDateReset ?? o.nextDateReset), note: `${money(over)}/${cap}` });
+  if (u.overageConfiguration?.overageStatus === 'ENABLED' && cap > 0) items.push({ label: 'overage', percentLeft: pct(over, cap), resetsAt: iso(u.nextDateReset ?? o.nextDateReset), note: `${money(over)}/${cap} used` });
   return items;
 }
 

@@ -6,7 +6,7 @@
 // formatting is preserved); account-keyed caches in it (privacyCache, serverConfigCache, ...) are left
 // for the CLI to revalidate. The Cursor desktop app keeps its own login (state.vscdb) and is NOT
 // touched: it is not read by cursor-agent and a switch here does not log it in or out.
-// The JWTs carry no email, so the label is authInfo.email; fallback "cursor …<last 4 of the JWT sub>".
+// The JWTs carry no email, so the label is authInfo.email when its authId matches the JWT sub; else "cursor …<last 4 of the sub>".
 // `cursor-agent login` is a browser flow; `logout` clears server-side session state, so aswap never runs it.
 // AGENT_CLI_CREDENTIAL_STORE=file (credentials in a file) is not handled.
 // Usage: POST https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage (Connect JSON, Bearer
@@ -28,8 +28,10 @@ const CONFIG = process.env.ASWAP_CURSOR_CONFIG || path.join(os.homedir(), '.curs
 
 const claims = (t) => { try { return JSON.parse(Buffer.from(String(t).split('.')[1], 'base64url')); } catch { return {}; } };
 
+// authInfo is only a name tag in the config: trusted only when its authId is the token's account (sub). After a bad
+// restore the two can disagree (cursor-agent uses the token), and the name would be someone else's.
 export function labelOf(authInfo, access) {
-  if (authInfo?.email) return authInfo.email;
+  if (authInfo?.email && (!authInfo.authId || authInfo.authId === claims(access).sub)) return authInfo.email;
   const sub = claims(access).sub;
   return `cursor …${String(sub || access).slice(-4)}`;
 }
@@ -52,7 +54,7 @@ export function periodItems(u) {
     if (typeof p.apiPercentUsed === 'number') items.push({ label: 'api', percentLeft: left(p.apiPercentUsed), resetsAt });
   }
   const il = num(sp?.individualLimit), iu = num(sp?.individualUsed) || 0;
-  if (il > 0) items.push({ label: 'on-demand', percentLeft: left((iu / il) * 100), resetsAt, note: `${usd(iu)}/${usd(il)}` });
+  if (il > 0) items.push({ label: 'on-demand', percentLeft: left((iu / il) * 100), resetsAt, note: `${usd(iu)}/${usd(il)} used` });
   const pl = num(sp?.pooledLimit), pr = num(sp?.pooledRemaining);
   if (pl > 0 && Number.isFinite(pr)) items.push({ label: 'team pool', percentLeft: left(((pl - pr) / pl) * 100), resetsAt, note: `${usd(pr)} left` });
   if (!items.length) throw new Error('unexpected usage response');

@@ -79,7 +79,7 @@ export function merge(prev, outcome, now = Date.now()) {
 
 // Fetch every slot in parallel. getCred(slot) -> cred; persist(slot, cred) saves refreshed tokens.
 // onResult(slot, entry) fires as each finishes. Never throws.
-export async function fetchAll(p, slots, { getCred, persist, running, onResult, cache, timeoutMs = 8000, signal }) {
+export async function fetchAll(p, slots, { getCred, persist, running, isLive, onResult, cache, timeoutMs = 8000, signal }) {
   const critical = new Set();
   await Promise.all(slots.map(async (slot) => {
     let outcome;
@@ -88,7 +88,7 @@ export async function fetchAll(p, slots, { getCred, persist, running, onResult, 
       if (!p.usage) throw new Error('n/a (not supported for this tool yet)');
       const t = AbortSignal.timeout(timeoutMs);
       const sig = signal ? AbortSignal.any([t, signal]) : t;
-      const ctx = { signal: sig, running, persist: (c) => persist(slot, c), critical: (pr) => { critical.add(pr); return pr; } };
+      const ctx = { signal: sig, running, live: !!isLive?.(slot), persist: (c) => persist(slot, c), critical: (pr) => { critical.add(pr); return pr; } };
       // One process at a time per account, and the login is read only once we hold the lock: refresh tokens
       // are single-use, and two processes spending the same one makes the server revoke the whole login.
       const work = withLock(path.join(cliDir(p.id), 'slots', String(slot.number), '.usage.lock'), () => p.usage(getCred(slot), ctx));

@@ -36,7 +36,7 @@ export function usageItems(u) {
   const sl = u?.spend_control?.individual_limit; // team/enterprise: a per-member spend cap
   if (sl && sl.limit > 0 && typeof sl.used === 'number') {
     const pct = typeof sl.remaining_percent === 'number' ? sl.remaining_percent : ((sl.limit - sl.used) / sl.limit) * 100;
-    items.push({ label: 'spend', percentLeft: Math.max(0, Math.min(100, Math.round(pct))), resetsAt: null, note: `${sl.used}/${sl.limit}${sl.unit ? ` ${String(sl.unit).toLowerCase()}` : ''}` });
+    items.push({ label: 'spend', percentLeft: Math.max(0, Math.min(100, Math.round(pct))), resetsAt: null, note: `${sl.used}/${sl.limit}${sl.unit ? ` ${String(sl.unit).toLowerCase()}` : ''} used` });
   }
   const c = u?.credits;
   if (c && !c.unlimited && c.has_credits && c.balance != null && Number(c.balance) > 0) items.push({ label: 'credits', text: `${Number(c.balance).toLocaleString('en-US')} credits` });

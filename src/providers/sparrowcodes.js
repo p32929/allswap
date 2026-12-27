@@ -6,7 +6,8 @@
 // A slot = the active credential's API key (label: "key …last4"; keys carry no email). Forget (used by
 // the add flow) never logs out: it just hides the current credentials until `auth login` adds a new one.
 // Usage: GET https://api.sparrowcodes.com/v1/plan -> { data: { free: { limit, used, resets_at }, plan, auto } }
-//   (daily free requests: a real total), plus /v1/credits -> { data: { balance } } as a dim note.
+//   plus /v1/credits -> { data: { balance } }. API keys are paid from credits only (free requests are for the CLI's
+//   own /login sign-in), so the free block is not shown and credits are an item: 0% left when the balance is $0.
 //   Shapes for a paid `plan` are unknown; handled defensively (limit/used if present).
 // Process: the background service (`serve --service`) always runs, so the close-running check only matches
 // an interactive session started with no arguments.
@@ -38,7 +39,8 @@ export function planItems(plan, creditsBalance) {
   const meter = (label, m, resetsAt) => {
     if (m && typeof m.percent === 'number') items.push({ label, percentLeft: clamp(100 - m.percent), resetsAt: m.resets_at || resetsAt || null });
   };
-  add('free', plan?.free);
+  // No 'free' item: SparrowCodes' free daily requests cover only its own CLI signed in with /login, and aswap's
+  // slots are API keys, which "are paid from credits" (the server's own error). So credits are the real limit.
   const p = plan?.plan;
   if (p && typeof p === 'object') {
     meter('5h', p.window_5h); meter('week', p.week); meter('month', p.allowance, p.period_end);
@@ -46,7 +48,7 @@ export function planItems(plan, creditsBalance) {
     if (items.length && p.name) items[0].note = items[0].note ? `${p.name}, ${items[0].note}` : p.name;
   }
   add('auto', plan?.auto);
-  if (items.length && creditsBalance > 0) items[0].note = `${items[0].note ? `${items[0].note}, ` : ''}$${creditsBalance.toFixed(2)}`;
+  if (typeof creditsBalance === 'number') items.push({ label: 'credits', ...(creditsBalance > 0 ? {} : { percentLeft: 0 }), resetsAt: null, note: `$${creditsBalance.toFixed(2)}` }); // no total: empty only when $0
   return items;
 }
 

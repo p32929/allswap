@@ -33,7 +33,7 @@ const pct = (left, limit) => Math.max(0, Math.min(100, Math.round((left / limit)
 export function accountItems(a) {
   const { limits: l, usage_today: t, usage_window: w } = a ?? {};
   const items = [];
-  if (l?.daily_requests > 0 && typeof t?.requests === 'number') items.push({ label: 'req', percentLeft: pct(l.daily_requests - t.requests, l.daily_requests), resetsAt: t.resets_at || null, note: `${t.requests}/${l.daily_requests}` });
+  if (l?.daily_requests > 0 && typeof t?.requests === 'number') items.push({ label: 'req', percentLeft: pct(l.daily_requests - t.requests, l.daily_requests), resetsAt: t.resets_at || null, note: `${t.requests}/${l.daily_requests} used` });
   if (l?.daily_tokens > 0 && typeof t?.tokens === 'number') items.push({ label: 'tokens', percentLeft: pct(l.daily_tokens - t.tokens, l.daily_tokens), resetsAt: t.resets_at || null });
   if (w?.limit_tokens > 0 && typeof w.remaining_tokens === 'number') items.push({ label: '5h', percentLeft: pct(w.remaining_tokens, w.limit_tokens), resetsAt: w.resets_at || null });
   for (const m of Array.isArray(a?.usage_month) ? a.usage_month : []) {

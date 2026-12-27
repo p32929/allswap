@@ -25,8 +25,11 @@ export function creditItems(data) {
   for (const a of data.Accounts || []) {
     if (a.Status !== 0) continue;
     const g = (groups[a.CapacityType === 1 ? 'bonus' : 'plan'] ||= { size: 0, remain: 0, end: Infinity });
-    g.size += Number(a.CapacitySizePrecise ?? a.CapacitySize);
-    g.remain += Number(a.CapacityRemainPrecise ?? a.CapacityRemain);
+    // A plan refills per cycle (month): its Cycle* numbers are what is usable now (the plain ones can say 100 of 100
+    // left while this month's allowance is used up and CodeBuddy answers "Credits exhausted").
+    const cyc = a.CycleCapacitySizePrecise ?? a.CycleCapacitySize;
+    g.size += Number(cyc ?? a.CapacitySizePrecise ?? a.CapacitySize);
+    g.remain += Number(cyc != null ? (a.CycleCapacityRemainPrecise ?? a.CycleCapacityRemain) : (a.CapacityRemainPrecise ?? a.CapacityRemain));
     g.end = Math.min(g.end, cn(a.CycleEndTime));
   }
   return Object.entries(groups).filter(([, g]) => g.size > 0).map(([label, g]) => ({

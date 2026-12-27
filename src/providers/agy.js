@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cliDir, writeAtomic } from '../store.js';
+import { cliDir, writeAtomic, readLastSwitch } from '../store.js';
 
 // Usage: the same two calls `agy usage` makes (loadCodeAssist, then retrieveUserQuotaSummary).
 // Access tokens last ~1h, so stale ones are refreshed at Google with agy's own OAuth client. The two
@@ -48,6 +48,41 @@ async function refresh(clientId, refreshToken) {
   }
   if (cache[clientId]) { delete cache[clientId]; writeAtomic(oauthFile(), JSON.stringify(cache)); }
   throw new Error('token refresh failed');
+}
+
+// The quota calls above can say 100% left while every request is refused with 429 "Individual quota reached"
+// (a weekly cap they don't report). agy saves those errors, with the reset time, in its conversation files, so they
+// are read from there: errors since the last switch belong to the live account, remembered per account until the
+// reset in ~/.aswap/agy/limits.json { email: resetAt ms }. A switch made outside aswap can misattribute one.
+const CONVOS = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'conversations');
+const limitsFile = () => path.join(cliDir('agy'), 'limits.json');
+export function quotaErrors(text) { // -> [{ at: ms of the refusal, resetAt: ms }]
+  const out = [];
+  for (const m of text.matchAll(/"quotaResetTimeStamp":\s*"([^"]+)"/g)) {
+    const before = text.slice(Math.max(0, m.index - 4000), m.index);
+    const date = [...before.matchAll(/"Date":\["([^"]+)"\]/g)].at(-1)?.[1];
+    const resetAt = Date.parse(m[1]), at = date ? Date.parse(date) : NaN;
+    if (Number.isFinite(resetAt) && Number.isFinite(at)) out.push({ at, resetAt });
+  }
+  return out;
+}
+function quotaReachedUntil(email, live, now = Date.now()) {
+  let limits = {};
+  try { limits = JSON.parse(fs.readFileSync(limitsFile(), 'utf8')); } catch {}
+  const key = email.toLowerCase();
+  if (live) {
+    const since = Math.max(readLastSwitch('agy')?.at ?? 0, now - 8 * 864e5); // refusals since this account went live
+    let latest = limits[key] ?? 0;
+    try {
+      for (const f of fs.readdirSync(CONVOS)) {
+        const file = path.join(CONVOS, f);
+        if (fs.statSync(file).mtimeMs < since) continue;
+        for (const e of quotaErrors(fs.readFileSync(file).toString('latin1'))) if (e.at >= since && e.resetAt > latest) latest = e.resetAt;
+      }
+    } catch {}
+    if (latest !== (limits[key] ?? 0)) { limits[key] = latest; try { writeAtomic(limitsFile(), JSON.stringify(limits)); } catch {} }
+  }
+  return limits[key] > now ? limits[key] : null;
 }
 
 const post = async (token, method, body, signal) => {
@@ -103,7 +138,9 @@ export default {
     if (!email) throw new Error('no id_token_email in agy credential');
     return email;
   },
-  async usage(cred, { signal, persist }) {
+  async usage(cred, { signal, persist, live }) {
+    const until = quotaReachedUntil(cred.email, live);
+    if (until) return [{ label: 'week', percentLeft: 0, resetsAt: new Date(until).toISOString(), note: 'quota reached' }];
     const key = MARKER in cred.files ? 'antigravity-unified' : 'antigravity'; // the one agy itself uses
     if (!cred.secrets[key]) throw new Error('not logged in');
     let obj = decode(cred.secrets[key]);

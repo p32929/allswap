@@ -6,7 +6,8 @@
 // Usage: GET <tokenGateway>/v1/wallet with Bearer token (what `clixad-pow wallet` shows):
 //   { balance, free_tier: { daily_credits: 120000, extra_credits, credits_left, ... }, ... }
 // The free daily limit has a real total (resets 00:00 UTC), so it is a percent bar:
-//   credits_left / (daily_credits + extra_credits). Paid/earned `balance` has no total: shown as a note.
+//   credits_left / (daily_credits + extra_credits), or 0 when free_tier.turns_left is 0 for every model (Clixad then
+//   refuses with "Out of credits"). Paid/earned `balance` has no total: shown as a note.
 // Process: `clixad-pow` is a node script, so processMatch matches its command line.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,11 +31,16 @@ export function walletItems(w, now = Date.now()) {
   if (!(total > 0)) throw new Error('no free limit reported');
   const d = new Date(now);
   const reset = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toISOString();
+  // free_tier.turns_left (per free model) is what Clixad actually enforces: with every model at 0 it answers
+  // "Out of credits" even though credits_left still reads the full daily amount.
+  const turns = f.turns_left && typeof f.turns_left === 'object' ? Object.values(f.turns_left).filter((n) => typeof n === 'number') : [];
+  const noTurns = turns.length > 0 && turns.every((n) => n <= 0);
+  const notes = [noTurns ? 'no free turns left today' : null, w.balance > 0 ? `+${Number(w.balance).toLocaleString('en-US')} credits` : null].filter(Boolean);
   return [{
     label: 'free',
-    percentLeft: Math.max(0, Math.min(100, Math.round((f.credits_left / total) * 100))),
+    percentLeft: noTurns ? 0 : Math.max(0, Math.min(100, Math.round((f.credits_left / total) * 100))),
     resetsAt: reset,
-    note: w.balance > 0 ? `+${Number(w.balance).toLocaleString('en-US')} credits` : undefined,
+    note: notes.length ? notes.join(', ') : undefined,
   }];
 }
 

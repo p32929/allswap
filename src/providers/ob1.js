@@ -77,7 +77,7 @@ export function statusItems(s, peak) {
   const cap = s.month?.cap ?? s.credits_per_month;
   if (cap > 0) {
     const used = s.month?.used ?? Math.max(0, cap - (s.credits_remaining ?? 0));
-    return { items: [{ label: 'credits', percentLeft: Math.max(0, Math.min(100, Math.round(((cap - used) / cap) * 100))), resetsAt: null, note: `${usd(used)}/${usd(cap)}` }], peak };
+    return { items: [{ label: 'credits', percentLeft: Math.max(0, Math.min(100, Math.round(((cap - used) / cap) * 100))), resetsAt: null, note: `${usd(used)}/${usd(cap)} used` }], peak };
   }
   const bal = s.credits_remaining ?? 0;
   const p = Math.max(peak || 0, bal);

@@ -165,12 +165,12 @@ test('freebuff: session response (fake values) -> daily freebucks percent; label
 import sparrow, { planItems, fingerprint as spFp } from '../src/providers/sparrowcodes.js';
 test('sparrowcodes: /v1/plan shape (fake values) -> percent of each limit; key fingerprint', () => {
   const plan = { auto: null, free: { limit: 50, max_context_tokens: 64000, resets_at: '2026-12-19T00:00:00Z', used: 23 }, plan: null };
-  assert.deepEqual(planItems(plan, 0), [{ label: 'free', percentLeft: 54, resetsAt: '2026-12-19T00:00:00Z', note: '27/50' }]);
-  assert.equal(planItems(plan, 1.5)[0].note, '27/50, $1.50');
-  assert.equal(planItems({ free: { limit: 50, used: 80 } }, 0)[0].percentLeft, 0);
+  // an API key is paid from credits only: the free daily requests don't apply to it
+  assert.deepEqual(planItems(plan, 0), [{ label: 'credits', percentLeft: 0, resetsAt: null, note: '$0.00' }]);
+  assert.deepEqual(planItems(plan, 1.5), [{ label: 'credits', resetsAt: null, note: '$1.50' }]);
   const both = planItems({ free: { limit: 10, used: 5 }, plan: { limit: 100, used: 10, resets_at: 'R' } }, 0);
-  assert.deepEqual(both.map((i) => [i.label, i.percentLeft]), [['free', 50], ['plan', 90]]);
-  assert.deepEqual(planItems({ free: null, plan: null }, 0), []);
+  assert.deepEqual(both.map((i) => [i.label, i.percentLeft]), [['plan', 90], ['credits', 0]]);
+  assert.deepEqual(planItems({ free: null, plan: null }), []);
   assert.equal(spFp('sk-sc-v1-abcdef1234'), 'key …1234');
   assert.equal(sparrow.identity({}, { key: 'sk-zzzz9999' }), 'key …9999');
 });
@@ -216,4 +216,30 @@ test('agy: the marker file decides which Keychain item is the login (the other i
   assert.equal(agy.identity({}, { 'antigravity-unified': item('u@x.y'), antigravity: item('l@x.y') }), 'l@x.y');
   assert.equal(agy.identity({}, { 'antigravity-unified': item('u@x.y') }), null); // unified item without marker: logged out
   assert.equal(agy.identity({ [marker]: '' }, { antigravity: item('l@x.y') }), null); // marker without unified item: logged out
+});
+
+import { labelOf as cursorLabel } from '../src/providers/cursor.js';
+test('cursor: the config name is used only when it belongs to the token', () => {
+  const jwt = (sub) => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
+  assert.equal(cursorLabel({ email: 'a@x.y', authId: 'google-oauth2|user_AAA1' }, jwt('google-oauth2|user_AAA1')), 'a@x.y');
+  assert.equal(cursorLabel({ email: 'a@x.y', authId: 'google-oauth2|user_AAA1' }, jwt('google-oauth2|user_BBB2')), 'cursor …BBB2');
+  assert.equal(cursorLabel({ email: 'a@x.y' }, jwt('google-oauth2|user_BBB2')), 'a@x.y'); // old configs without authId
+});
+
+test('codebuddy: a plan counts what is left this cycle, not over its whole life', () => {
+  const free = { Status: 0, CapacityType: 4, CycleEndTime: '2026-12-31 23:59:59', CapacitySize: 100, CapacityRemain: 100, CycleCapacitySize: 100, CycleCapacityRemain: 0 };
+  assert.deepEqual(creditItems({ Accounts: [free] }).map((i) => [i.label, i.percentLeft]), [['plan', 0]]);
+});
+
+test('clixad: no free turns left on any model means 0% left, whatever credits_left says', () => {
+  const w = { balance: 0, free_tier: { daily_credits: 120000, extra_credits: 0, credits_left: 120000, turns_left: { a: 0, b: 0 } } };
+  assert.equal(walletItems(w)[0].percentLeft, 0);
+  assert.equal(walletItems({ ...w, free_tier: { ...w.free_tier, turns_left: { a: 3, b: 0 } } })[0].percentLeft, 100);
+});
+
+import { quotaErrors } from '../src/providers/agy.js';
+test('agy: quota refusals saved in its conversation files -> when and until when', () => {
+  const rec = '"Date":["Sun, 27 Dec 2026 16:02:55 GMT"],"x":1} {"error":{"code":429,"metadata":{"quotaResetTimeStamp": "2027-01-03T15:53:44Z"}}}';
+  assert.deepEqual(quotaErrors(`junk ${rec} more`), [{ at: Date.parse('2026-12-27T16:02:55Z'), resetAt: Date.parse('2027-01-03T15:53:44Z') }]);
+  assert.deepEqual(quotaErrors('nothing here'), []);
 });

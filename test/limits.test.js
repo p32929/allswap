@@ -49,7 +49,7 @@ test('codex: team spend cap, credits balance, additional limits; unlimited credi
   assert.deepEqual(pl(items), [['5h', 75], ['week', 50], ['5.3 spark 5h', 90], ['spend', 60], ['credits', undefined]]);
   assert.ok(items[0].resetsAt); // reset_after_seconds fallback
   assert.equal(items.at(-1).text, '1,250 credits');
-  assert.equal(items.find((i) => i.label === 'spend').note, '40/100 usd');
+  assert.equal(items.find((i) => i.label === 'spend').note, '40/100 usd used');
   assert.deepEqual(codexItems({ credits: { has_credits: true, unlimited: true, balance: null }, spend_control: { individual_limit: null } }), []);
   assert.deepEqual(codexItems(null), []);
 });
@@ -70,7 +70,7 @@ test('cursor: enterprise/team spend and pooled limits, total derived from includ
   const pro = { billingCycleEnd: '1799920518093', planUsage: { includedSpend: 1000, limit: 2000, autoPercentUsed: 10 }, spendLimitUsage: { individualLimit: 5000, individualUsed: 1250, limitType: 'user' } };
   const items = cursorItems(pro);
   assert.deepEqual(pl(items), [['total', 50], ['auto', 90], ['on-demand', 75]]);
-  assert.equal(items[2].note, '$12.50/$50.00');
+  assert.equal(items[2].note, '$12.50/$50.00 used');
   const team = { billingCycleEnd: '1799920518093', spendLimitUsage: { limitType: 'team', pooledLimit: '100000', pooledRemaining: '25000', individualLimit: 0 } }; // no planUsage (enterprise)
   assert.deepEqual(pl(cursorItems(team)), [['team pool', 25]]);
   assert.throws(() => cursorItems({ planUsage: undefined, spendLimitUsage: { individualLimit: 0, pooledLimit: '0' } }), /unexpected/);
@@ -84,9 +84,9 @@ test('kiro: pro plan with overage, welcome bonuses summed, other resource types'
     { resourceType: 'AGENTIC_REQUEST', currentUsage: 30, usageLimit: 40 }] };
   const items = kiroItems(u);
   assert.deepEqual(pl(items), [['credits', 50], ['requests', 25], ['bonus', 67], ['overage', 98]]);
-  assert.equal(items.find((i) => i.label === 'bonus').note, '50/150');
+  assert.equal(items.find((i) => i.label === 'bonus').note, '50/150 used');
   assert.equal(items.find((i) => i.label === 'bonus').resetsAt, new Date(1798000000e3).toISOString());
-  assert.equal(items.find((i) => i.label === 'overage').note, '250/10000');
+  assert.equal(items.find((i) => i.label === 'overage').note, '250/10000 used');
   assert.deepEqual(pl(kiroItems({ overageConfiguration: { overageStatus: 'DISABLED' }, usageBreakdownList: [{ resourceType: 'CREDIT', currentUsage: 1, usageLimit: 2, overageCap: 5 }] })), [['credits', 50]]);
 });
 
@@ -111,14 +111,15 @@ test('agy: same label across models collapses to the most limiting, flat buckets
   assert.deepEqual(agyItems({}), []);
 });
 
-test('sparrowcodes: paid plan meters (percent is used), free + credits note', () => {
+test('sparrowcodes: paid plan meters (percent is used), credits as their own item, no free block for API keys', () => {
   const plan = { free: null, auto: { model: 'm', name: 'n', level: 'l' }, plan: { name: 'Pro', period_end: R, allowance: { percent: 30 }, window_5h: { percent: 10, resets_at: '2026-12-19T05:00:00Z' }, week: { percent: 55.5, resets_at: '2026-12-24T00:00:00Z' } } };
   const items = sparrowItems(plan, 2.5);
-  assert.deepEqual(pl(items), [['5h', 90], ['week', 45], ['month', 70]]);
-  assert.equal(items[0].note, 'Pro, $2.50');
+  assert.deepEqual(pl(items), [['5h', 90], ['week', 45], ['month', 70], ['credits', undefined]]);
+  assert.equal(items[0].note, 'Pro');
+  assert.equal(items[3].note, '$2.50');
   assert.equal(items[2].resetsAt, R);
-  assert.deepEqual(sparrowItems({ free: { limit: 50, used: 23, resets_at: R }, plan: null, auto: null }, 0), [{ label: 'free', percentLeft: 54, resetsAt: R, note: '27/50' }]);
-  assert.deepEqual(sparrowItems({ plan: null }, 0), []);
+  assert.deepEqual(sparrowItems({ free: { limit: 50, used: 23, resets_at: R }, plan: null, auto: null }, 0), [{ label: 'credits', percentLeft: 0, resetsAt: null, note: '$0.00' }]);
+  assert.deepEqual(sparrowItems({ plan: null }), []);
 });
 
 test('omi: weekly+5h, extra windows, legacy credit pack as text', () => {

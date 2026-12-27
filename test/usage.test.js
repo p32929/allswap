@@ -114,7 +114,7 @@ test('kiro: token row, labels, credit items', () => {
   assert.equal(kiro.identity({}), null);
   const u = { nextDateReset: 1798761600, usageBreakdownList: [{ resourceType: 'CREDIT', currentUsageWithPrecision: 13.24, usageLimitWithPrecision: 50,
     freeTrialInfo: { freeTrialStatus: 'ACTIVE', currentUsageWithPrecision: 100, usageLimitWithPrecision: 500, freeTrialExpiry: 1798000000 } }] };
-  assert.deepEqual(kiroItems(u).map((i) => [i.label, i.percentLeft, i.note]), [['credits', 74, '13.24/50'], ['bonus', 80, '100/500']]);
+  assert.deepEqual(kiroItems(u).map((i) => [i.label, i.percentLeft, i.note]), [['credits', 74, '13.24/50 used'], ['bonus', 80, '100/500 used']]);
   assert.equal(kiroItems(u)[0].resetsAt, '2027-01-01T00:00:00.000Z');
   assert.throws(() => kiroItems({ usageBreakdownList: [] }), /unexpected/);
 });
@@ -140,7 +140,7 @@ test('ob1: labels and billing status items (cap, and peak fallback)', () => {
   assert.throws(() => ob1Label('{}'), /no token/);
   assert.throws(() => ob1.email('not json'));
   const real = ob1Items({ plan: 'pro', credits_remaining: 15, credits_per_month: 20, month: { cap: 20, used: 5 } }, undefined);
-  assert.deepEqual([real.items[0].percentLeft, real.items[0].note], [75, '$5.00/$20.00']);
+  assert.deepEqual([real.items[0].percentLeft, real.items[0].note], [75, '$5.00/$20.00 used']);
   const fb = ob1Items({ plan: 'payg', credits_remaining: 2.5 }, 10);
   assert.deepEqual([fb.items[0].percentLeft, fb.peak], [25, 10]);
   const free = ob1Items({ plan: 'free', credits_remaining: 0, credits_per_month: 0, period_start: 0, month: { cap: 0, used: 0 } }, undefined); // real free-plan shape
