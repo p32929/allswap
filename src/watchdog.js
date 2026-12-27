@@ -29,7 +29,7 @@ function stop(why) {
   } catch { finish(); }
 }
 let tick = 0;
-const note = (t) => { try { fs.appendFileSync(logFile, new Date().toISOString() + ' [' + process.pid + '] watchdog ' + t + '\\n'); } catch {} };
+const note = (t) => { if (!beat[1]) return; try { fs.appendFileSync(logFile, new Date().toISOString() + ' [' + process.pid + '] watchdog ' + t + '\\n'); } catch {} };
 const timer = setInterval(() => {
   const mb = Math.round(process.memoryUsage.rss() / 1048576), last = beat[0];
   tick++;
@@ -42,13 +42,15 @@ const timer = setInterval(() => {
 }, 2000);
 `;
 
-// dir: where the stack file goes. restore: what to write to the terminal to give it back. Returns { pause, resume, stop }.
-export function watchdog({ dir, logFile, restore = '', limitMb = 2048, stallMs = 120e3 }) {
-  const sab = new SharedArrayBuffer(8), beat = new Float64Array(sab);
+// dir: where the stack file goes. restore: what to write to the terminal to give it back. logging: write to
+// logFile (the freeze file is always saved). Returns { pause, resume, setLogging, stop }.
+export function watchdog({ dir, logFile, restore = '', limitMb = 2048, stallMs = 120e3, logging = false }) {
+  const sab = new SharedArrayBuffer(16), beat = new Float64Array(sab); // [0] heartbeat (0 = paused), [1] logging on
   beat[0] = Date.now();
+  beat[1] = logging ? 1 : 0;
   const w = new Worker(WORKER, { eval: true, workerData: { sab, limitMb, stallMs, dir, restore, logFile } });
   w.unref();
   const t = setInterval(() => { if (beat[0]) beat[0] = Date.now(); }, 1000);
   t.unref();
-  return { pause: () => { beat[0] = 0; }, resume: () => { beat[0] = Date.now(); }, stop: () => { clearInterval(t); w.terminate(); } };
+  return { pause: () => { beat[0] = 0; }, resume: () => { beat[0] = Date.now(); }, setLogging: (v) => { beat[1] = v ? 1 : 0; }, stop: () => { clearInterval(t); w.terminate(); } };
 }

@@ -7,7 +7,7 @@ import { notify } from './notify.js';
 import * as upd from './update.js';
 import { readLastSwitch, load, ROOT } from './store.js';
 import { watchdog } from './watchdog.js';
-import { debug, step as logStep, mem, LOG_FILE } from './log.js';
+import { debug, step as logStep, mem, LOG_FILE, setLogging, logging } from './log.js';
 import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
@@ -188,14 +188,14 @@ export async function dashboard(api) {
     const secs = nextCheckAt && Math.max(0, Math.round((nextCheckAt - Date.now()) / 1000));
     const countdown = autoOn && nextCheckAt && !ticking ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : '';
     const checked = pending || ticking ? dim('checking…') : countdown ? `${dim('next check')} ${cyan(countdown)}` : checkedAt ? dim(`checked ${use.ageText(checkedAt)}`) : '';
-    const right = `${update ? `${yellow(`update ${update} · u`)}  ` : ''}${checked ? `${checked}  ` : ''}${dim(showUsed ? '% used' : '% left')}  ${tag}`;
+    const right = `${update ? `${yellow(`update ${update} · u`)}  ` : ''}${checked ? `${checked}  ` : ''}${logging() ? `${yellow('logging')}  ` : ''}${dim(showUsed ? '% used' : '% left')}  ${tag}`;
     const lft = ` ${bold('aswap')} ${dim(`v${upd.installed()}`)}`;
     const head = visLen(lft) + visLen(right) + 2 <= W ? fit(lft, W - visLen(right) - 1) + right + ' ' : null;
     lines.push(head ?? fit(lft, W));
     for (const g of groups) g.layout = null; // usage or width may have changed since the last draw
     // key hints, wrapped onto as many lines as needed
     const k = (key, what) => `${cyan(key)} ${dim(what)}`;
-    const hints = [k('↑↓', 'move'), k('⏎', 'switch'), k('a', 'add'), k('l', 'relogin'), k('d', 'remove'), k('r', 'refresh'), k('p', 'used/left'), k('t', 'auto'), ...(update ? [k('u', 'update')] : []), k('k', 'close'), k('q', 'quit')];
+    const hints = [k('↑↓', 'move'), k('⏎', 'switch'), k('a', 'add'), k('l', 'relogin'), k('d', 'remove'), k('r', 'refresh'), k('p', 'used/left'), k('t', 'auto'), k('g', logging() ? 'log off' : 'log'), ...(update ? [k('u', 'update')] : []), k('k', 'close'), k('q', 'quit')];
     const hintLines = [''];
     for (const h of hints) { const cur = hintLines.at(-1); if (cur && visLen(cur) + 2 + visLen(h) > W - 2) hintLines.push(h); else hintLines[hintLines.length - 1] = cur ? `${cur}  ${h}` : h; }
     // every row as its lines (an account can take several when its limits wrap)
@@ -377,7 +377,8 @@ export async function dashboard(api) {
   const offDeath = restoreOnDeath(() => { leave(); auto.releaseLock(); });
   enter();
   // stuck or eating memory (it once grew to 80 GB until macOS killed it): save where, give the terminal back, stop
-  const dog = watchdog({ dir: ROOT, logFile: LOG_FILE, restore: LEAVE, stallMs: 180e3 });
+  setLogging(auto.readSettings().log === true); // off unless g turned it on
+  const dog = watchdog({ dir: ROOT, logFile: LOG_FILE, restore: LEAVE, stallMs: 180e3, logging: logging() });
   debug(`dashboard open v${upd.installed()} node ${process.version} ${out.columns}x${out.rows} ${mem()}`);
   const onCrash = (e, kind) => debug(`${kind}: ${e?.stack ?? e}`);
   process.on('uncaughtExceptionMonitor', onCrash);
@@ -415,6 +416,13 @@ export async function dashboard(api) {
         else if (key.name === 'q' || key.name === 'escape') return quit();
         else if (key.name === 'r') { reload(); refreshUsage(); }
         else if (key.name === 't') autoToggle();
+        else if (key.name === 'g') { // file logging, for finding out what went wrong
+          const v = !logging();
+          if (!v) debug('logging off');
+          setLogging(v); dog.setLogging(v); auto.writeSettings({ log: v });
+          if (v) debug(`logging on v${upd.installed()} node ${process.version} ${mem()}`);
+          msg = { ok: true, text: v ? `Logging on: ${LOG_FILE}` : 'Logging off' };
+        }
         else if (key.name === 'p') { setShowUsed(!showUsed); auto.writeSettings({ show: showUsed ? 'used' : 'left' }); msg = { ok: true, text: `Showing % ${showUsed ? 'used' : 'left'}` }; }
         else if (key.name === 'u' && update) { await upgrade(); return quit(); }
         else if (key.name === 'a' || (key.name === 'return' && r?.kind === 'add')) await add(r.g);

@@ -8,7 +8,7 @@ import path from 'node:path';
 const mod = new URL('../src/watchdog.js', import.meta.url).href;
 const run = (body, opts) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aswap-wd-'));
-  const code = `import { watchdog } from '${mod}'; watchdog({ dir: '${dir}', logFile: '${dir}/log', restore: 'RESTORED', ${opts} }); ${body}`;
+  const code = `import { watchdog } from '${mod}'; watchdog({ dir: '${dir}', logFile: '${dir}/log', restore: 'RESTORED', logging: true, ${opts} }); ${body}`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 30e3 });
   return { r, dir, report: fs.readdirSync(dir).find((f) => f.startsWith('freeze-')) };
 };
