@@ -9,9 +9,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as kc from './keychain.js';
-import { slotDir, writeAtomic } from './store.js';
+import os from 'node:os';
+import { slotDir, writeAtomic, ROOT } from './store.js';
+import { slowCall } from './log.js';
 
-const SERVICE = 'aswap';
+// A different data folder (ASWAP_HOME, e.g. a test) gets its own names: Keychain items are global, so a test
+// saving its slot 1 would otherwise overwrite the real slot 1 login.
+export const SERVICE = ROOT === path.join(os.homedir(), '.aswap') ? 'aswap' : `aswap:${ROOT}`;
 
 // PowerShell for Windows Credential Manager. Op, target in env; the value on stdin (write) / stdout (read).
 const PS = `$ErrorActionPreference='Stop'
@@ -39,7 +43,7 @@ switch ($env:ASWAP_OP) {
 }`;
 
 // exec(cmd, args, { input, env }) -> { status, stdout, stderr, error }  (spawnSync-shaped; injectable for tests)
-const realExec = (cmd, args, o = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 6000, ...o }); // a stuck store (e.g. a hidden access prompt) must not freeze aswap
+const realExec = (cmd, args, o = {}) => { const t = Date.now(); return slowCall(`secret-store ${cmd}`, spawnSync(cmd, args, { encoding: 'utf8', timeout: 6000, ...o }), Date.now() - t); }; // a stuck store (e.g. a hidden access prompt) must not freeze aswap
 
 // OS backends: { get(name)->string|null, set(name, v), del(name), probe()->bool } over a full account string.
 export function osBackend(platform, exec = realExec, env = process.env) {

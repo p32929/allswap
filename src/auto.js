@@ -4,6 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { ROOT, writeAtomic } from './store.js';
 import * as use from './usage.js';
+import { step } from './log.js';
 import { notify } from './notify.js';
 
 export const INTERVAL_MS = 90e3; // the next check starts this long after the previous one finished
@@ -162,6 +163,7 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
   for (const p of Object.values(api.providers)) {
     if (signal?.aborted) break;
     if (!p.usage) continue;
+    const end = step(`auto ${p.id}`);
     try {
       let live = null;
       try { live = api.readLive(p); api.adopt?.(p, live); } catch {}
@@ -187,7 +189,7 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       states[p.id] = { ...d.state, lastSwitchAt: now };
       log(`${head}  switched -> ${to.email}: ${d.reason}`);
       events.push({ tool: p.id, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
-    } catch (e) { log(`${stamp(now)}  ${p.id}  error: ${e.message}`); }
+    } catch (e) { log(`${stamp(now)}  ${p.id}  error: ${e.message}`); } finally { end(); }
   }
   if (!dryRun) writeAtomic(file('auto-state.json'), JSON.stringify(states, null, 2) + '\n');
   return events;

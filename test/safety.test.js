@@ -31,3 +31,9 @@ test('one instance: a live holder blocks, a stale lock is taken over', () => {
   auto.releaseLock();
   assert.equal(fs.existsSync(lock), false);
 });
+
+test('a test data folder never shares Keychain names with the real one', async () => {
+  const { SERVICE } = await import('../src/secrets.js');
+  assert.notEqual(SERVICE, 'aswap');
+  assert.ok(SERVICE.includes(process.env.ASWAP_HOME));
+});

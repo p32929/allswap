@@ -2,9 +2,10 @@
 // processMatch (regex on the whole command line, for tools that run under node/python).
 //   macOS/Linux: pgrep.   Windows: PowerShell Get-CimInstance Win32_Process (one listing, cached a few seconds).
 import { spawnSync } from 'node:child_process';
+import { slowCall } from './log.js';
 
 const PS_LIST = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress';
-const realExec = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+const realExec = (cmd, args) => { const t = Date.now(); return slowCall(`proc ${cmd}`, spawnSync(cmd, args, { encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024 }), Date.now() - t); };
 
 // PowerShell JSON (one object or an array; CommandLine may be null) -> [{ pid, name, cmd }]
 // name loses ".exe"; cmd uses "/" and loses ".exe" so the same regexes as on macOS/Linux match.

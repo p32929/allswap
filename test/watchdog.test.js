@@ -20,7 +20,7 @@ test('watchdog stops a frozen aswap, saves where it was stuck, gives the termina
   assert.match(r.stderr, /froze for \d+ s and was stopped/);
   assert.ok(report, 'a report was written');
   assert.match(fs.readFileSync(path.join(dir, report), 'utf8'), /stuckHere/);
-  assert.match(fs.readFileSync(path.join(dir, 'log'), 'utf8'), /froze/);
+  assert.match(fs.readFileSync(path.join(dir, 'log'), 'utf8'), /watchdog .*froze[\s\S]*stuckHere/);
 });
 
 test('watchdog stops aswap when memory runs away', () => {

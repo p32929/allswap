@@ -7,6 +7,7 @@ import { notify } from './notify.js';
 import * as upd from './update.js';
 import { readLastSwitch, load, ROOT } from './store.js';
 import { watchdog } from './watchdog.js';
+import { debug, step as logStep, mem, LOG_FILE } from './log.js';
 import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
@@ -145,6 +146,7 @@ export async function dashboard(api) {
   // quick: only what aswap saved itself (no Keychain reads, no process checks), so the list shows at once;
   // the active account is the last one aswap knew of. A full reload follows.
   function reload({ quick = false } = {}) { // accounts, live login and running processes for every tool
+    const end = logStep(`reload${quick ? ' (quick)' : ''}`);
     const caches = Object.fromEntries(groups.map((g) => [g.p.id, g.cache]));
     groups = Object.values(api.providers).map((p) => {
       let live = null;
@@ -158,6 +160,7 @@ export async function dashboard(api) {
     const keep = rows[sel], was = sel;
     rows = buildRows(groups);
     sel = keepSelection(rows, keep, was);
+    end(`${rows.length} rows`);
   }
 
   function refreshUsage(only) { // only = a group; matched by tool id because reload() replaces the group objects
@@ -299,13 +302,15 @@ export async function dashboard(api) {
     ticking = true;
     try {
       await Promise.allSettled([...fetches]); // never refresh the same tokens twice at once
+      debug(`auto check start ${mem()}`);
       autoRun = auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine, signal: abort.signal });
       const events = await autoRun;
+      debug(`auto check end, ${events.length} switch(es) ${mem()}`);
       for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
       for (const g of groups) g.cache = use.loadCache(g.p.id); // the check fetched fresh usage: show it
       checkedAt = Date.now();
       if (!quitting) reload();
-    } catch {} finally { ticking = false; schedule(); draw(); }
+    } catch (e) { debug(`auto check failed: ${e?.stack ?? e}`); } finally { ticking = false; schedule(); draw(); }
   }
   function schedule() {
     if (!autoOn || quitting) return;
@@ -372,7 +377,11 @@ export async function dashboard(api) {
   const offDeath = restoreOnDeath(() => { leave(); auto.releaseLock(); });
   enter();
   // stuck or eating memory (it once grew to 80 GB until macOS killed it): save where, give the terminal back, stop
-  const dog = watchdog({ dir: ROOT, logFile: `${ROOT}/auto.log`, restore: LEAVE, stallMs: 180e3 });
+  const dog = watchdog({ dir: ROOT, logFile: LOG_FILE, restore: LEAVE, stallMs: 180e3 });
+  debug(`dashboard open v${upd.installed()} node ${process.version} ${out.columns}x${out.rows} ${mem()}`);
+  const onCrash = (e, kind) => debug(`${kind}: ${e?.stack ?? e}`);
+  process.on('uncaughtExceptionMonitor', onCrash);
+  process.on('unhandledRejection', onCrash);
   loading('Loading accounts…');
   reload({ quick: true }); // the saved list and last usage first: drawn before any slow Keychain read
   const onResize = () => draw();
@@ -382,12 +391,17 @@ export async function dashboard(api) {
   upd.refresh().then(() => { update = upd.available(); draw(); }).catch(() => {});
   auto.writeSettings({ auto: false }); // auto mode is never remembered: it starts off and t turns it on for this session
   let beat = 0; // redraw each second while auto counts down (the header timer), else once a minute (ages)
-  const ageTimer = setInterval(() => { beat++; if (!busy && (autoOn || beat % 60 === 0)) draw(); }, 1000);
+  const ageTimer = setInterval(() => {
+    beat++;
+    if (beat % 60 === 0) debug(`alive ${mem()} auto=${autoOn ? 'on' : 'off'} checking=${ticking} fetches=${fetches.size} busy=${busy}`); // the memory timeline
+    if (!busy && (autoOn || beat % 60 === 0)) draw();
+  }, 1000);
 
   let busy = false;
   await new Promise((resolve) => {
     const quit = () => { quitting = true; keys.off('keypress', onKey); resolve(); };
     async function onKey(_s, key = {}) {
+      debug(`key ${key.ctrl ? 'ctrl+' : ''}${key.name ?? '?'}${busy ? ' (busy, ignored)' : ''}`);
       if (key.ctrl && key.name === 'c') return quit();
       if (busy) return;
       wheeled = false;
@@ -439,5 +453,8 @@ export async function dashboard(api) {
   }
   offDeath();
   dog.stop();
+  process.off('uncaughtExceptionMonitor', onCrash);
+  process.off('unhandledRejection', onCrash);
+  debug(`dashboard closed ${mem()}`);
   auto.releaseLock(); // last: no second aswap while a refreshed login is still being saved
 }

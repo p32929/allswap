@@ -1,6 +1,9 @@
 // macOS Keychain via /usr/bin/security. Writes go through `security -i` (stdin) with a
 // hex value so secrets never appear in argv (visible in `ps`).
-import { spawnSync } from 'node:child_process';
+import { spawnSync as rawSpawnSync } from 'node:child_process';
+import { slowCall } from './log.js';
+
+const spawnSync = (cmd, args, o) => { const t = Date.now(); return slowCall(`keychain ${args[0]}`, rawSpawnSync(cmd, args, o), Date.now() - t); };
 
 const SECURITY = '/usr/bin/security';
 const STDIN_LIMIT = 4096 - 64; // security -i reads lines with a 4096-byte buffer

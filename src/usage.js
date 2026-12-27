@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cliDir, writeAtomic } from './store.js';
+import { step } from './log.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A cross-process lock: a directory (mkdir is atomic everywhere). A lock older than a minute is from a
@@ -82,6 +83,7 @@ export async function fetchAll(p, slots, { getCred, persist, running, onResult, 
   const critical = new Set();
   await Promise.all(slots.map(async (slot) => {
     let outcome;
+    const end = step(`usage ${p.id} slot ${slot.number}`);
     try {
       if (!p.usage) throw new Error('n/a (not supported for this tool yet)');
       const t = AbortSignal.timeout(timeoutMs);
@@ -93,10 +95,12 @@ export async function fetchAll(p, slots, { getCred, persist, running, onResult, 
       const res = await Promise.race([work, new Promise((_, rej) => t.addEventListener('abort', () => rej(new Error('timed out')))) ]);
       outcome = Array.isArray(res) ? { items: res } : res; // [items] or { items, at }
     } catch (e) { outcome = { error: String(e.message || e).split('\n')[0].slice(0, 80) }; }
+    end(outcome.error ? `error: ${outcome.error}` : 'ok');
     if (signal?.aborted && outcome.error) return; // user moved on: don't record a cancelled fetch as a failure
     cache[slot.number] = merge(cache[slot.number], outcome);
     onResult?.(slot, cache[slot.number]);
   }));
+  if (critical.size) step(`usage ${p.id} waiting for ${critical.size} token save(s)`)();
   await Promise.allSettled([...critical]); // never abandon a token refresh between server and disk
   saveCache(p.id, cache);
   return cache;

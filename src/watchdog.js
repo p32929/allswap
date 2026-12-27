@@ -15,7 +15,7 @@ function stop(why) {
     let saved = false;
     try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, 'aswap ' + why + '\\n\\nmain thread stack:\\n' + (stack || '(not in JavaScript: a blocking call)') + '\\n'); saved = true; } catch {}
     const text = 'aswap ' + why + ' and was stopped' + (saved ? '; details: ' + file : '');
-    try { fs.appendFileSync(logFile, new Date().toISOString() + '  ' + text + '\\n'); } catch {}
+    note(text + (stack ? '\\n' + stack : ''));
     try { fs.writeSync(1, restore); } catch {}
     try { fs.writeSync(2, '\\n' + text + '\\n'); } catch {}
     process.kill(process.pid, 'SIGKILL'); // a stuck main thread can't run exit handlers
@@ -28,8 +28,13 @@ function stop(why) {
     s.post('Debugger.enable', () => s.post('Debugger.pause'));
   } catch { finish(); }
 }
+let tick = 0;
+const note = (t) => { try { fs.appendFileSync(logFile, new Date().toISOString() + ' [' + process.pid + '] watchdog ' + t + '\\n'); } catch {} };
 const timer = setInterval(() => {
   const mb = Math.round(process.memoryUsage.rss() / 1048576), last = beat[0];
+  tick++;
+  const since = last > 0 ? Math.round((Date.now() - last) / 1000) + 's' : 'paused';
+  if (mb > 500 || (last > 0 && Date.now() - last > 10e3) || tick % 30 === 0) note('rss=' + mb + 'MB last heartbeat ' + since + ' ago'); // every minute; every 2 s when something is off
   const stalled = last > 0 && Date.now() - last > stallMs; // 0 = paused (a tool's login has the terminal)
   if (mb < limitMb && !stalled) return;
   clearInterval(timer);
