@@ -23,6 +23,7 @@ const CLIENT_IDS = {
 const decode = (v) => JSON.parse(Buffer.from(v.replace(/^go-keyring-base64:/, ''), 'base64').toString('utf8'));
 const encode = (o) => 'go-keyring-base64:' + Buffer.from(JSON.stringify(o)).toString('base64');
 const oauthFile = () => path.join(cliDir('agy'), 'oauth.json');
+const MARKER = path.join(os.homedir(), '.gemini', 'antigravity-unified-session');
 
 function agySecrets() {
   const dirs = (process.env.PATH || '').split(path.delimiter);
@@ -88,7 +89,13 @@ export default {
   loginCmd: ['agy', 'login'],
   processName: 'agy', // exact process name for pgrep -x
   keychain: { service: 'gemini', accounts: ['antigravity-unified', 'antigravity'] },
-  files: [path.join(os.homedir(), '.gemini', 'antigravity-unified-session')], // swapped with the keychain items
+  files: [MARKER], // swapped with the keychain items
+  // Who agy is signed in as: with the marker file it uses only antigravity-unified, without it only antigravity
+  // (the other item is ignored). So a unified item with no marker is "not logged in", whatever email it holds.
+  identity(files, raw) {
+    const k = MARKER in files ? 'antigravity-unified' : 'antigravity';
+    return raw[k] ? this.email(raw[k]) : null;
+  },
   email(secret) {
     const m = /^go-keyring-base64:(.*)$/s.exec(secret);
     const json = m ? Buffer.from(m[1], 'base64').toString('utf8') : secret;
@@ -97,8 +104,8 @@ export default {
     return email;
   },
   async usage(cred, { signal, persist }) {
-    const key = ['antigravity-unified', 'antigravity'].find((k) => cred.secrets[k]);
-    if (!key) throw new Error('no token');
+    const key = MARKER in cred.files ? 'antigravity-unified' : 'antigravity'; // the one agy itself uses
+    if (!cred.secrets[key]) throw new Error('not logged in');
     let obj = decode(cred.secrets[key]);
     if (Date.parse(obj.token.expiry) < Date.now() + 60000) { // expired: refresh, then save back
       const t = await refresh(CLIENT_IDS[key], obj.token.refresh_token);

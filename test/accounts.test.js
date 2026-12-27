@@ -208,3 +208,12 @@ test('after removing the selected account, the selection stays in place', async 
   rows = buildRows([g('a', []), g('b', [1, 2, 3]), g('c', [1])]);
   assert.deepEqual(at(rows, keepSelection(rows, before[1], 1)), ['a', 'add']);
 });
+
+test('agy: the marker file decides which Keychain item is the login (the other is ignored)', () => {
+  const marker = agy.files[0];
+  const item = (email) => 'go-keyring-base64:' + Buffer.from(JSON.stringify({ id_token_email: email, token: {} })).toString('base64');
+  assert.equal(agy.identity({ [marker]: '' }, { 'antigravity-unified': item('u@x.y'), antigravity: item('l@x.y') }), 'u@x.y');
+  assert.equal(agy.identity({}, { 'antigravity-unified': item('u@x.y'), antigravity: item('l@x.y') }), 'l@x.y');
+  assert.equal(agy.identity({}, { 'antigravity-unified': item('u@x.y') }), null); // unified item without marker: logged out
+  assert.equal(agy.identity({ [marker]: '' }, { antigravity: item('l@x.y') }), null); // marker without unified item: logged out
+});

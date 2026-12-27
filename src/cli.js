@@ -100,7 +100,15 @@ function loadSlot(p, n) {
   let files = {};
   try { files = JSON.parse(fs.readFileSync(path.join(slotDir(p.id, n), 'files.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const cred = mkCred(p, raw, files);
-  if (!cred) throw new Error(`backup for slot ${n} is missing from the Keychain`);
+  if (!cred) throw new Error(`the saved login of slot ${n} is missing or incomplete; sign in again (l)`);
+  return cred;
+}
+
+// A slot's saved login, refused when it belongs to another account than the slot's label: installing it would
+// sign the tool in as someone else (or out), and its usage would be shown under the wrong name.
+function slotCred(p, slot) {
+  const cred = loadSlot(p, slot.number);
+  if (cred.email.toLowerCase() !== slot.email.toLowerCase()) throw new Error(`the saved login of slot ${slot.number} is for another account; sign in again (l)`);
   return cred;
 }
 
@@ -175,7 +183,7 @@ function usageCtx(p) {
   const live = readLive(p);
   const isLive = (slot) => live && live.email.toLowerCase() === slot.email.toLowerCase();
   return {
-    getCred: (slot) => (isLive(slot) ? live : loadSlot(p, slot.number)),
+    getCred: (slot) => (isLive(slot) ? live : slotCred(p, slot)),
     persist: (slot, cred) => { saveSlot(p, slot.number, cred); if (isLive(slot)) writeLive(p, cred); },
     running: () => runningPids(p).length > 0,
     isLive,
@@ -279,7 +287,7 @@ const commands = {
   switch(p, arg) {
     const data = load(p.id);
     const target = acc.resolve(data, arg);
-    const targetCred = loadSlot(p, target.number);
+    const targetCred = slotCred(p, target);
     const before = readLive(p);
     warnIfRunning(p);
 
@@ -342,4 +350,4 @@ export async function main(argv) {
 }
 
 // exported for tests/ad-hoc use
-export { saveLive, commands, providers, readLive, writeLive, adopt, usageCtx };
+export { saveLive, commands, providers, readLive, writeLive, adopt, usageCtx, loadSlot, slotCred };
