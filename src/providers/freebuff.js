@@ -1,8 +1,12 @@
 // Freebuff (a Codebuff variant: node launcher + native binary in ~/.config/manicode/). The login is
 //   ~/.config/manicode/credentials.json: { default: { id, name, email, fingerprintId, fingerprintHash,
 //                                                      tokenStore: "keychain" } }   (profile, no token)
-//   Keychain "freebuff-cli" / account = that file's path: the auth token (a UUID); /usr/bin/security is
-//   in the item's ACL, so reading it needs no prompt.
+//   Keychain "freebuff-cli" / account = that file's path: the auth token (a UUID). Freebuff writes the item
+//   itself, which leaves only Freebuff in its access list: every read by /usr/bin/security makes macOS ask for
+//   the keychain password. So aswap reads it only after Freebuff changed it (a new sign-in), keeping its own copy
+//   in aswap's store (no prompts); the item's change date is read without decrypting (never asks).
+//   A switch puts the token in the file as authToken (Freebuff reads that first) instead of the Keychain;
+//   Freebuff moves it into the Keychain itself on its next start (live.json pending -> that change is ours).
 // A slot = the `default` profile + that token. ~/.config/manicode/device-key.json (one device keypair
 // with a per-user registrations map) is shared and left alone. NOT tested with a real login switch.
 // If tokenStore is not "keychain", the token is in default.authToken instead (handled, untested).
@@ -15,11 +19,31 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as kc from '../keychain.js';
-import { writeAtomic } from '../store.js';
+import * as secrets from '../secrets.js';
+import { writeAtomic, cliDir } from '../store.js';
 
 const CREDS = path.join(os.homedir(), '.config', 'manicode', 'credentials.json');
 const SERVICE = 'freebuff-cli';
 const readRaw = () => fs.readFileSync(CREDS, 'utf8');
+// live.json: { email, mdat } of the Keychain item when aswap last read it, or pending: true after aswap wrote the token
+const MIRROR = () => path.join(cliDir('freebuff'), 'live.json');
+const readMirror = () => { try { return JSON.parse(fs.readFileSync(MIRROR(), 'utf8')); } catch { return {}; } };
+const saveMirror = (m) => { try { fs.mkdirSync(path.dirname(MIRROR()), { recursive: true, mode: 0o700 }); writeAtomic(MIRROR(), JSON.stringify(m) + '\n'); } catch {} };
+const ownCopy = () => { try { return secrets.get('freebuff', 'live', 'token'); } catch { return null; } };
+
+// The live token without a Keychain prompt when possible: aswap's own copy while the item is unchanged (or the
+// change is Freebuff moving the token aswap gave it); else the one read that may ask.
+function keychainToken(email) {
+  const m = readMirror(), now = kc.modified(SERVICE, CREDS);
+  if (m.email === email && (m.mdat === now || m.pending)) {
+    const t = ownCopy();
+    if (t) { if (m.pending) saveMirror({ email, mdat: now }); return t; }
+  }
+  let t = null;
+  try { t = kc.get(SERVICE, CREDS); } catch {}
+  if (t) { try { secrets.set('freebuff', 'live', 'token', t); saveMirror({ email, mdat: now }); } catch {} }
+  return t;
+}
 
 export function labelOf(profile) {
   return profile.email || profile.name || (profile.id ? `freebuff ${String(profile.id).slice(0, 8)}` : null);
@@ -55,9 +79,8 @@ export default {
     let cfg;
     try { cfg = JSON.parse(readRaw()); } catch { return null; }
     const { authToken, ...profile } = cfg.default || {};
-    let token = authToken;
-    if (!token) { try { token = kc.get(SERVICE, CREDS); } catch { token = null; } }
     const email = labelOf(profile);
+    const token = authToken || (email ? keychainToken(email) : null);
     return token && email ? { email, secrets: { token }, files: { profile: JSON.stringify(profile) }, raw: { token } } : null;
   },
   // Empty cred = forget: drop the profile and the Keychain token; any other keys in the file stay.
@@ -65,12 +88,12 @@ export default {
     let text = '', cfg = {};
     try { text = readRaw(); cfg = JSON.parse(text); } catch {}
     const pretty = !text || text.includes('\n'), nl = !text || text.endsWith('\n');
-    if (!cred.secrets.token) { delete cfg.default; kc.del(SERVICE, CREDS); }
-    else {
-      const profile = JSON.parse(cred.files.profile);
-      if (profile.tokenStore === 'keychain' || !profile.tokenStore) kc.set(SERVICE, CREDS, cred.secrets.token);
-      else profile.authToken = cred.secrets.token;
-      cfg.default = profile;
+    if (!cred.secrets.token) { delete cfg.default; kc.del(SERVICE, CREDS); saveMirror({}); }
+    else { // in the file, not the Keychain (a write there would ask too); Freebuff moves it on its next start
+      const { tokenStore, authToken, ...profile } = JSON.parse(cred.files.profile);
+      cfg.default = { ...profile, authToken: cred.secrets.token };
+      secrets.set('freebuff', 'live', 'token', cred.secrets.token);
+      saveMirror({ email: labelOf(profile), pending: true });
     }
     writeAtomic(CREDS, JSON.stringify(cfg, null, pretty ? 2 : 0) + (nl ? '\n' : ''));
   },

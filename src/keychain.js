@@ -35,6 +35,13 @@ export function del(service, account) {
   if (r.status !== 0 && r.status !== 44) throw new Error(`keychain delete failed (${service}/${account}): ${(r.stderr || '').trim()}`);
 }
 
+// When the item last changed, as an opaque string; null if there is no such item. Attributes only: never
+// decrypts, so it can't trigger an access prompt.
+export function modified(service, account) {
+  const r = spawnSync(SECURITY, ['find-generic-password', '-s', service, '-a', account], { encoding: 'utf8', timeout: 5000 });
+  return r.status === 0 ? (r.stdout.match(/"mdat"<timedate>=0x([0-9A-F]+)/)?.[1] ?? '') : null;
+}
+
 // Attribute-only lookup: never decrypts, so it can't trigger an access prompt.
 export function exists(service, account) {
   return spawnSync(SECURITY, ['find-generic-password', '-s', service, '-a', account], { timeout: 5000 }).status === 0;
