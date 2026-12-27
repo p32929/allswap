@@ -5,7 +5,8 @@ import * as use from './usage.js';
 import * as auto from './auto.js';
 import { notify } from './notify.js';
 import * as upd from './update.js';
-import { readLastSwitch, load } from './store.js';
+import { readLastSwitch, load, ROOT } from './store.js';
+import { watchdog } from './watchdog.js';
 import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
@@ -277,7 +278,8 @@ export async function dashboard(api) {
   // 1000h + 1006h: the terminal sends mouse-wheel events to aswap instead of scrolling its own window,
   // so the wheel scrolls only the list; 1007l: never turn the wheel into arrow keys.
   const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l${ESC}?1000h${ESC}?1006h`); process.stdin.setRawMode(true); process.stdin.resume(); };
-  const leave = () => { if (left) return; left = true; process.stdin.setRawMode(false); process.stdin.pause(); out.write(`${ESC}?1000l${ESC}?1006l${ESC}?1007h${ESC}?25h${ESC}?1049l`); };
+  const LEAVE = `${ESC}?1000l${ESC}?1006l${ESC}?1007h${ESC}?25h${ESC}?1049l`; // mouse off, cursor on, normal screen
+  const leave = () => { if (left) return; left = true; process.stdin.setRawMode(false); process.stdin.pause(); out.write(LEAVE); };
 
   // Run a command whose console output becomes the status line.
   async function quiet(fn) {
@@ -322,6 +324,7 @@ export async function dashboard(api) {
   // Adding needs the real terminal (the CLI's own login runs in it).
   async function add(g, again) { // again = a saved account to sign in to again
     leave();
+    dog.pause(); // the tool's own login can take minutes
     console.log(`\n${bold(again ? `Sign in again: ${again.email} (${g.p.name})` : `Add a ${g.p.name} account`)}\n`);
     if (again) console.log(dim(`Sign in as ${again.email}. Signing in as anyone else changes nothing.\n`));
     let ok = true;
@@ -330,6 +333,7 @@ export async function dashboard(api) {
     process.stdin.setRawMode(true); process.stdin.resume(); // wait on the normal screen, where the result is visible
     await new Promise((r) => keys.once('keypress', r));
     enter();
+    dog.resume();
     loading('Loading accounts…');
     msg = ok ? { ok: true, text: again ? `Signed in again as ${again.email}` : `Added a ${g.p.name} account` } : { ok: false, text: again ? 'Sign-in failed (nothing changed)' : 'Add failed (previous login restored)' };
     reload();
@@ -340,6 +344,7 @@ export async function dashboard(api) {
   async function upgrade() {
     quitting = true; // no more redraws on the normal screen
     leave();
+    dog.pause(); // npm can take minutes
     console.log(`\n${bold('Updating aswap')} ${dim(`npm i -g ${upd.NAME}@latest`)}\n`);
     const r = spawnSync('npm', ['i', '-g', `${upd.NAME}@latest`], { stdio: 'inherit', shell: process.platform === 'win32' }); // npm.cmd on Windows
     console.log(r.status === 0 ? green(`\nUpdated. Restart aswap to use ${update}.`) : red(`\nUpdate failed (${r.error?.message ?? `exit ${r.status}`}). Try: npm i -g ${upd.NAME}@latest`));
@@ -366,6 +371,8 @@ export async function dashboard(api) {
   readline.emitKeypressEvents(keys);
   const offDeath = restoreOnDeath(() => { leave(); auto.releaseLock(); });
   enter();
+  // stuck or eating memory (it once grew to 80 GB until macOS killed it): save where, give the terminal back, stop
+  const dog = watchdog({ dir: ROOT, logFile: `${ROOT}/auto.log`, restore: LEAVE, stallMs: 180e3 });
   loading('Loading accounts…');
   reload({ quick: true }); // the saved list and last usage first: drawn before any slow Keychain read
   const onResize = () => draw();
@@ -431,5 +438,6 @@ export async function dashboard(api) {
     out.write('\r\x1b[K');
   }
   offDeath();
+  dog.stop();
   auto.releaseLock(); // last: no second aswap while a refreshed login is still being saved
 }
