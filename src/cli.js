@@ -38,6 +38,8 @@ const USAGE = `usage: aswap (or allswap)   open the dashboard (needs a terminal)
 // (used to restore exactly).
 const items = (p) => p.keychain?.accounts ?? p.secretKeys ?? []; // secret names (providers with own read/write may have no `keychain`)
 const safeEmail = (p, v) => { try { return p.email(v); } catch { return null; } };
+// An error the dashboard can explain: message = what failed (short), detail = why (lines), fix = what to do.
+const fail = (message, detail = [], fix) => Object.assign(new Error(message), { detail, fix });
 
 function mkCred(p, raw, files) {
   if (p.identity) { // provider knows who is logged in (e.g. a username in its own config)
@@ -100,7 +102,7 @@ function loadSlot(p, n) {
   let files = {};
   try { files = JSON.parse(fs.readFileSync(path.join(slotDir(p.id, n), 'files.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const cred = mkCred(p, raw, files);
-  if (!cred) throw new Error(`the saved login of slot ${n} is missing or incomplete; sign in again (l)`);
+  if (!cred) throw fail(`the saved login of slot ${n} is broken (missing or incomplete)`, ['Part of its saved copy is gone, so it can\'t be put back.'], 'select it and press l to sign in again');
   return cred;
 }
 
@@ -108,7 +110,7 @@ function loadSlot(p, n) {
 // sign the tool in as someone else (or out), and its usage would be shown under the wrong name.
 function slotCred(p, slot) {
   const cred = loadSlot(p, slot.number);
-  if (cred.email.toLowerCase() !== slot.email.toLowerCase()) throw new Error(`the saved login of slot ${slot.number} is for another account; sign in again (l)`);
+  if (cred.email.toLowerCase() !== slot.email.toLowerCase()) throw fail(`the saved login of slot ${slot.number} is broken (another account's)`, [`Its saved copy is ${cred.email}'s login, not ${slot.email}'s; switching to it would sign ${p.name} in as the wrong account.`], `select ${slot.email} and press l to sign in again`);
   return cred;
 }
 
@@ -118,6 +120,16 @@ const sameCred = (a, b, p) => {
   const [x, y] = [c(a), c(b)];
   return JSON.stringify(x.secrets) === JSON.stringify(y.secrets) && JSON.stringify(x.files) === JSON.stringify(y.files);
 };
+
+// Why a login read back after writing doesn't match what was written (names only, never secret values).
+function mismatch(p, now, want, target) {
+  if (!now) return `After writing, ${p.name} shows no login at all (its login format may have changed, or it was cleared right away).`;
+  if (now.email.toLowerCase() !== target.email.toLowerCase()) return `After writing, ${p.name} reports ${now.email} instead of ${target.email}.`;
+  const a = p.comparable ? p.comparable(now) : now, b = p.comparable ? p.comparable(want) : want;
+  const diff = (x, y) => [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k])).map((k) => path.basename(k));
+  const parts = [...diff(a.secrets ?? {}, b.secrets ?? {}).map((k) => `secret "${k}"`), ...diff(a.files ?? {}, b.files ?? {}).map((k) => `file "${k}"`)];
+  return `After writing, ${p.name}'s login reads back different from the saved one (${parts.join(', ') || 'unknown part'}).`;
+}
 
 function liveOrThrow(p) {
   const live = readLive(p);
@@ -313,10 +325,14 @@ const commands = {
     try {
       writeLive(p, targetCred);
       const now = readLive(p);
-      if (!now || !sameCred(now, targetCred, p)) throw new Error('verification after write failed');
+      if (!now || !sameCred(now, targetCred, p)) throw fail('verification', [mismatch(p, now, targetCred, target)]);
     } catch (e) {
-      if (before) writeLive(p, { secrets: before.raw, files: before.files }); // restore
-      throw new Error(`switch failed, previous login restored: ${e.message}`);
+      const why = e.message === 'verification' ? e.detail : [`Writing the login failed: ${e.message}`];
+      let back = before ? `Your previous login (${before.email}) is back in place.` : `${p.name} had no login before, so it is signed out now.`;
+      if (before) try { writeLive(p, { secrets: before.raw, files: before.files }); } catch (re) { back = `Putting your previous login (${before.email}) back ALSO failed: ${re.message}`; }
+      const busy = runningPids(p).length > 0;
+      throw fail(`couldn't switch ${p.name} to ${target.email}`, [...why, ...(busy ? [`${p.name} is running and may have rewritten its login during the switch.`] : []), back],
+        busy ? `press k to close ${p.name}, then switch again` : 'try again; if it keeps failing, press l on that account to sign in again');
     }
     save(p.id, { ...data, active: target.number });
     const from = before && activeSlot(data, before.email);

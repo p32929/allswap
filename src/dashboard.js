@@ -95,19 +95,47 @@ export function layoutGroup(entries, avail) {
 // A login the tool's server rejects (refresh failed or revoked): only signing in again fixes it.
 export const deadLogin = use.isDead;
 const DEAD = red('login expired · l to sign in again');
+// What's wrong with an account, said on its row with what to do; null when its numbers can be shown.
+export function rowProblem(err) {
+  if (!err) return null;
+  const e = String(err);
+  if (/saved login of slot \d+ is broken/.test(e)) return red(`saved login is broken${/another account/.test(e) ? " (it's another account's)" : ''} · l to sign in again`);
+  if (deadLogin(e)) return DEAD;
+  if (/^n\/a/.test(e)) return dim(e);
+  const close = /close (\S+) to refresh/.exec(e);
+  if (close) return yellow(`token expired · close ${close[1]} (k), then r`);
+  if (/timed out|aborted|fetch failed|network|ENOTFOUND|ECONN|EAI_AGAIN/i.test(e)) return yellow(`couldn't check usage (${e.replace(/^error: /, '')}) · r to retry`);
+  return yellow(`usage check failed: ${e} · r to retry`);
+}
+const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+// Plain text -> lines of at most w characters, broken at spaces.
+export function wrap(text, w) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      if (line && line.length + 1 + word.length > w) { out.push(line); line = ''; }
+      line = line ? `${line} ${word}` : word;
+      while (line.length > w) { out.push(line.slice(0, w)); line = line.slice(w); }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
 function usageCell(g, s, pending, L) { // -> lines (the first goes next to the email)
   if (!g.p.usage) return [dim('usage n/a')];
   const e = g.cache[s.number];
   if (!e) return [dim(pending ? 'checking…' : 'usage ?')];
-  if (deadLogin(e.error)) return [DEAD]; // old numbers of a dead login would only mislead
-  if (!e.items) return [dim(/^n\/a/.test(e.error) ? e.error : `usage ? (${e.error})`)];
+  if (deadLogin(e.error) || /saved login of slot \d+ is broken/.test(e.error ?? '')) return [rowProblem(e.error)]; // old numbers of a dead login would only mislead
+  if (!e.items) return [rowProblem(e.error) ?? dim('usage ?')];
   if (!e.items.length) return [dim('no limits reported')];
   const item = (c) => e.items.find((i) => i.label === c);
   const out = L.table
     ? [L.cols.map((c, k) => fit(cellText(item(c), L.barW, L.notes), L.widths[k])).join('  ').trimEnd()]
     : L.cols.filter(item).map((c) => `${dim(c.padEnd(L.labelW))}  ${cellText(item(c), L.barW, L.notes)}`);
   const age = use.ageText(e.at), old = Date.now() - e.at > use.STALE_MS || e.error;
-  const tail = old && age !== 'just now' ? dim(`· ${age.replace(' ago', '')} old`) : '';
+  const tail = e.error ? yellow(`· ${age === 'just now' ? 'last check failed' : `${age.replace(' ago', '')} old, last check failed`} (r)`) : old && age !== 'just now' ? dim(`· ${age.replace(' ago', '')} old`) : '';
   if (tail && visLen(out.at(-1)) + 2 + visLen(tail) <= L.avail) out[out.length - 1] += `  ${tail}`; // only when there's room
   return out;
 }
@@ -155,7 +183,8 @@ export async function dashboard(api) {
       const email = live?.email?.toLowerCase();
       let slots = [], note = null;
       try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
-      return { p, slots, note, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+      const signedOut = !quick && !live && slots.length > 0; // the tool itself has no usable login right now
+      return { p, slots, note, signedOut, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel], was = sel;
     rows = buildRows(groups);
@@ -201,7 +230,7 @@ export async function dashboard(api) {
     // every row as its lines (an account can take several when its limits wrap)
     const rowLines = rows.map((r) => {
       if (r.kind === 'group') {
-        const name = ` ${cyan(bold(r.g.p.name))}${r.g.pids.length ? yellow(' ● running') : ''}`;
+        const name = ` ${cyan(bold(r.g.p.name))}${r.g.signedOut ? red(' ● signed out') : ''}${r.g.pids.length ? yellow(' ● running') : ''}`;
         r.g.layout ??= layoutGroup(r.g.slots.map((x) => r.g.cache[x.number]), narrow ? W - 7 : W - 5 - emailW);
         if (narrow && r.g.layout.table) r.g.layout = { ...r.g.layout, table: false, labelW: Math.max(0, ...r.g.layout.cols.map((c) => c.length)) }; // very narrow: one labelled line per limit
         const L = r.g.layout;
@@ -218,7 +247,14 @@ export async function dashboard(api) {
       return cells.map((c, j) => (j ? ' '.repeat(5 + emailW) : `   ${dot} ${fit(name, emailW - 1)} `) + c);
     });
     const span = (a, b) => rowLines.slice(a, b + 1).reduce((n, l) => n + l.length, 0); // lines of rows a..b
-    const footer = ask || msg ? 1 : hintLines.length; // a message replaces the key hints until the next key
+    // A message replaces the key hints until the next key: its title, then why and what to do, wrapped to the width.
+    const color = msg?.ok ? green : red;
+    const msgLines = ask ? [yellow(` ${ask.text} [y/N]`)] : msg ? [
+      ...wrap(msg.text, W - 2).map((l) => color(` ${l}`)),
+      ...(msg.detail ?? []).flatMap((d) => wrap(d, W - 4).map((l, i) => `${i ? '  ' : ' ·'} ${l}`)),
+      ...(msg.fix ? wrap(`What to do: ${msg.fix}`, W - 2).map((l) => cyan(` ${l}`)) : []),
+    ].slice(0, Math.max(1, H - 6)) : null;
+    const footer = msgLines ? msgLines.length : hintLines.length;
     const bodyH = Math.max(3, H - 1 - 1 - footer);
     const over = span(0, rows.length - 1) > bodyH; // too many lines: reserve one above and one below for "more" hints
     const viewH = over ? Math.max(1, bodyH - 2) : bodyH;
@@ -272,7 +308,7 @@ export async function dashboard(api) {
     }
     while (lines.length < 1 + bodyH) lines.push('');
     lines.push(dim('─'.repeat(W)));
-    if (ask || msg) lines.push(fit(ask ? yellow(` ${ask.text} [y/N]`) : msg.ok ? green(` ${msg.text}`) : red(` ${msg.text}`), W));
+    if (msgLines) for (const l of msgLines) lines.push(fit(l, W));
     else for (const h of hintLines) lines.push(fit(` ${h}`, W));
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
@@ -293,7 +329,7 @@ export async function dashboard(api) {
     const said = [], saved = { log: console.log, warn: console.warn };
     console.log = console.warn = (...a) => said.push(a.join(' '));
     try { await fn(); msg = { ok: true, text: said.reverse().join(' · ') || 'done' }; }
-    catch (e) { msg = { ok: false, text: e.message }; }
+    catch (e) { msg = { ok: false, text: cap(e.message), detail: e.detail, fix: e.fix }; }
     finally { Object.assign(console, saved); }
   }
 
@@ -310,7 +346,7 @@ export async function dashboard(api) {
       autoRun = auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine, signal: abort.signal });
       const events = await autoRun;
       debug(`auto check end, ${events.length} switch(es) ${mem()}`);
-      for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
+      for (const e of events) { msg = { ok: !e.error, text: e.text, detail: e.detail, fix: e.fix }; if (!e.error && auto.readSettings().notify) notify(e.text); }
       for (const g of groups) g.cache = use.loadCache(g.p.id); // the check fetched fresh usage: show it
       checkedAt = Date.now();
       if (!quitting) reload();
@@ -338,14 +374,17 @@ export async function dashboard(api) {
     console.log(`\n${bold(again ? `Sign in again: ${again.email} (${g.p.name})` : `Add a ${g.p.name} account`)}\n`);
     if (again) console.log(dim(`Sign in as ${again.email}. Signing in as anyone else changes nothing.\n`));
     let ok = true;
-    try { await (again ? api.commands.relogin(g.p, String(again.number)) : api.commands.add(g.p)); } catch (e) { ok = false; console.log(red(e.message)); }
+    let err = null;
+    try { await (again ? api.commands.relogin(g.p, String(again.number)) : api.commands.add(g.p)); } catch (e) { ok = false; err = e; console.log(red(e.message)); }
     console.log(dim('\nPress any key to go back to aswap'));
     process.stdin.setRawMode(true); process.stdin.resume(); // wait on the normal screen, where the result is visible
     await new Promise((r) => keys.once('keypress', r));
     if (quitting) return; // never reopen the screen of a dashboard that is closing
     enter();
     dog.resume();
-    msg = ok ? { ok: true, text: again ? `Signed in again as ${again.email}` : `Added a ${g.p.name} account` } : { ok: false, text: again ? 'Sign-in failed (nothing changed)' : 'Add failed (previous login restored)' };
+    msg = ok ? { ok: true, text: again ? `Signed in again as ${again.email}` : `Added a ${g.p.name} account` }
+      : { ok: false, text: again ? `Signing in again to ${again.email} (${g.p.name}) didn't work; nothing was changed` : `Adding a ${g.p.name} account didn't work; your previous login is back`,
+        detail: [cap(err?.message ?? 'unknown error'), ...(err?.detail ?? [])], fix: err?.fix ?? (again ? `press l to try again, and sign in as ${again.email}` : 'press a to try again') };
     // The new list at once from what aswap saved (no Keychain reads), "checking…" in the header; then the live logins
     // and fresh usage for every tool (checks running when the login started timed out while it had the terminal).
     reload({ quick: true });

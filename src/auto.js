@@ -189,7 +189,10 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       states[p.id] = { ...d.state, lastSwitchAt: now };
       log(`${head}  switched -> ${to.email}: ${d.reason}`);
       events.push({ tool: p.id, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
-    } catch (e) { log(`${stamp(now)}  ${p.id}  error: ${e.message}`); } finally { end(); }
+    } catch (e) {
+      log(`${stamp(now)}  ${p.id}  error: ${e.message}`);
+      events.push({ tool: p.id, error: true, text: `Auto mode: ${e.message}`, detail: e.detail, fix: e.fix }); // shown in the dashboard
+    } finally { end(); }
   }
   if (!dryRun) writeAtomic(file('auto-state.json'), JSON.stringify(states, null, 2) + '\n');
   return events;
@@ -209,7 +212,7 @@ export async function runAuto(api, { dryRun = false } = {}) {
   process.on('SIGINT', onSig); process.on('SIGTERM', onSig); process.on('SIGHUP', onSig);
   try {
     do {
-      for (const e of await check(api, { dryRun, log })) if (readSettings().notify) notify(e.text);
+      for (const e of await check(api, { dryRun, log })) if (!e.error && readSettings().notify) notify(e.text);
       if (dryRun || stop) break;
       const next = Date.now() + INTERVAL_MS; // wait, saying once a minute how long until the next check
       await new Promise((r) => {
