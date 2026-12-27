@@ -278,6 +278,10 @@ export async function dashboard(api) {
   }
 
   let left = false;
+  // Normal line settings (Enter ends a line, etc.). A program killed in raw mode leaves the terminal without them and the
+  // shell keeps that, so a tool's login prompt then shows "1^M" instead of taking Enter. Run before raw mode is first
+  // entered (node restores what it found there) and before each login.
+  const sane = () => { if (process.platform !== 'win32' && process.stdin.isTTY) spawnSync('stty', ['sane'], { stdio: ['inherit', 'ignore', 'ignore'] }); };
   // 1000h + 1006h: the terminal sends mouse-wheel events to aswap instead of scrolling its own window,
   // so the wheel scrolls only the list; 1007l: never turn the wheel into arrow keys.
   const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l${ESC}?1000h${ESC}?1006h`); process.stdin.setRawMode(true); process.stdin.resume(); };
@@ -329,6 +333,7 @@ export async function dashboard(api) {
   // Adding needs the real terminal (the CLI's own login runs in it).
   async function add(g, again) { // again = a saved account to sign in to again
     leave();
+    sane();
     dog.pause(); // the tool's own login can take minutes
     console.log(`\n${bold(again ? `Sign in again: ${again.email} (${g.p.name})` : `Add a ${g.p.name} account`)}\n`);
     if (again) console.log(dim(`Sign in as ${again.email}. Signing in as anyone else changes nothing.\n`));
@@ -382,6 +387,7 @@ export async function dashboard(api) {
   process.stdin.on('data', onData);
   readline.emitKeypressEvents(keys);
   const offDeath = restoreOnDeath(() => { leave(); auto.releaseLock(); });
+  sane();
   enter();
   // stuck or eating memory (it once grew to 80 GB until macOS killed it): save where, give the terminal back, stop
   setLogging(auto.readSettings().log === true); // off unless g turned it on
