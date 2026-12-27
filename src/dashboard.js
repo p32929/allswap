@@ -176,6 +176,7 @@ export async function dashboard(api) {
   function reload({ quick = false } = {}) { // accounts, live login and running processes for every tool
     const end = logStep(`reload${quick ? ' (quick)' : ''}`);
     const caches = Object.fromEntries(groups.map((g) => [g.p.id, g.cache]));
+    const autoErr = auto.autoErrors(); // background errors, shown on their tool
     groups = Object.values(api.providers).map((p) => {
       let live = null;
       if (quick) { try { const d = load(p.id); live = d.slots[d.active] ?? null; } catch {} }
@@ -184,7 +185,7 @@ export async function dashboard(api) {
       let slots = [], note = null;
       try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
       const signedOut = !quick && !live && slots.length > 0; // the tool itself has no usable login right now
-      return { p, slots, note, signedOut, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+      return { p, slots, note, signedOut, autoError: autoErr[p.id] ?? null, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel], was = sel;
     rows = buildRows(groups);
@@ -230,7 +231,7 @@ export async function dashboard(api) {
     // every row as its lines (an account can take several when its limits wrap)
     const rowLines = rows.map((r) => {
       if (r.kind === 'group') {
-        const name = ` ${cyan(bold(r.g.p.name))}${r.g.signedOut ? red(' ● signed out') : ''}${r.g.pids.length ? yellow(' ● running') : ''}`;
+        const name = ` ${cyan(bold(r.g.p.name))}${r.g.signedOut ? red(' ● signed out') : ''}${r.g.autoError ? red(' ● auto: last check failed') : ''}${r.g.pids.length ? yellow(' ● running') : ''}`;
         r.g.layout ??= layoutGroup(r.g.slots.map((x) => r.g.cache[x.number]), narrow ? W - 7 : W - 5 - emailW);
         if (narrow && r.g.layout.table) r.g.layout = { ...r.g.layout, table: false, labelW: Math.max(0, ...r.g.layout.cols.map((c) => c.length)) }; // very narrow: one labelled line per limit
         const L = r.g.layout;
@@ -254,7 +255,14 @@ export async function dashboard(api) {
       ...(msg.detail ?? []).flatMap((d) => wrap(d, W - 4).map((l, i) => `${i ? '  ' : ' ·'} ${l}`)),
       ...(msg.fix ? wrap(`What to do: ${msg.fix}`, W - 2).map((l) => cyan(` ${l}`)) : []),
     ].slice(0, Math.max(1, H - 6)) : null;
-    const footer = msgLines ? msgLines.length : hintLines.length;
+    // With the cursor on a tool whose last background check failed: what failed, why and what to do, above the hints.
+    const ae = rows[sel]?.g?.autoError;
+    const aeLines = !msgLines && ae ? [
+      ...wrap(`Auto mode, ${use.ageText(ae.at)}: ${ae.text}`, W - 2).map((l) => red(` ${l}`)),
+      ...(ae.detail ?? []).flatMap((d) => wrap(d, W - 4).map((l, i) => `${i ? '  ' : ' ·'} ${l}`)),
+      ...(ae.fix ? wrap(`What to do: ${ae.fix}`, W - 2).map((l) => cyan(` ${l}`)) : []),
+    ].slice(0, Math.max(1, H - 8)) : [];
+    const footer = msgLines ? msgLines.length : aeLines.length + hintLines.length;
     const bodyH = Math.max(3, H - 1 - 1 - footer);
     const over = span(0, rows.length - 1) > bodyH; // too many lines: reserve one above and one below for "more" hints
     const viewH = over ? Math.max(1, bodyH - 2) : bodyH;
@@ -309,7 +317,7 @@ export async function dashboard(api) {
     while (lines.length < 1 + bodyH) lines.push('');
     lines.push(dim('─'.repeat(W)));
     if (msgLines) for (const l of msgLines) lines.push(fit(l, W));
-    else for (const h of hintLines) lines.push(fit(` ${h}`, W));
+    else { for (const l of aeLines) lines.push(fit(l, W)); for (const h of hintLines) lines.push(fit(` ${h}`, W)); }
     out.write(`${ESC}H` + lines.map((l) => l + `${ESC}K`).join('\n') + `${ESC}J`);
   }
 
@@ -346,7 +354,7 @@ export async function dashboard(api) {
       autoRun = auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine, signal: abort.signal });
       const events = await autoRun;
       debug(`auto check end, ${events.length} switch(es) ${mem()}`);
-      for (const e of events) { msg = { ok: !e.error, text: e.text, detail: e.detail, fix: e.fix }; if (!e.error && auto.readSettings().notify) notify(e.text); }
+      for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
       for (const g of groups) g.cache = use.loadCache(g.p.id); // the check fetched fresh usage: show it
       checkedAt = Date.now();
       if (!quitting) reload();

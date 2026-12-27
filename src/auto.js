@@ -126,6 +126,8 @@ export function summarize(slot, entry, now = Date.now()) {
 // ── files: settings, per-tool state, lock, log ──
 const file = (n) => path.join(ROOT, n);
 const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
+// The last background (auto mode) error per tool: { toolId: { text, detail, fix, at } }; cleared by its next good check.
+export const autoErrors = () => Object.fromEntries(Object.entries(readJson('auto-state.json', {})).filter(([, s]) => s?.lastError).map(([k, s]) => [k, s.lastError]));
 export const readSettings = () => ({ auto: false, notify: null, ...readJson('settings.json', {}) });
 export const writeSettings = (patch) => writeAtomic(file('settings.json'), JSON.stringify({ ...readSettings(), ...patch }, null, 2) + '\n');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -164,6 +166,7 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
     if (signal?.aborted) break;
     if (!p.usage) continue;
     const end = step(`auto ${p.id}`);
+    let failed = false;
     try {
       let live = null;
       try { live = api.readLive(p); api.adopt?.(p, live); } catch {}
@@ -190,9 +193,14 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       log(`${head}  switched -> ${to.email}: ${d.reason}`);
       events.push({ tool: p.id, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
     } catch (e) {
+      failed = true;
       log(`${stamp(now)}  ${p.id}  error: ${e.message}`);
-      events.push({ tool: p.id, error: true, text: `Auto mode: ${e.message}`, detail: e.detail, fix: e.fix }); // shown in the dashboard
-    } finally { end(); }
+      // kept for the dashboard to show on that tool (no popup, no notification) until a later check of it succeeds
+      if (!dryRun) states[p.id] = { ...(states[p.id] ?? {}), lastError: { text: e.message, detail: e.detail ?? [], fix: e.fix ?? null, at: now } };
+    } finally {
+      if (!failed && !dryRun && states[p.id]?.lastError) { const { lastError, ...rest } = states[p.id]; states[p.id] = rest; } // a good check clears it
+      end();
+    }
   }
   if (!dryRun) writeAtomic(file('auto-state.json'), JSON.stringify(states, null, 2) + '\n');
   return events;
