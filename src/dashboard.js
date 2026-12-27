@@ -337,6 +337,7 @@ export async function dashboard(api) {
     console.log(dim('\nPress any key to go back to aswap'));
     process.stdin.setRawMode(true); process.stdin.resume(); // wait on the normal screen, where the result is visible
     await new Promise((r) => keys.once('keypress', r));
+    if (quitting) return; // never reopen the screen of a dashboard that is closing
     enter();
     dog.resume();
     loading('Loading accounts…');
@@ -402,7 +403,8 @@ export async function dashboard(api) {
   await new Promise((resolve) => {
     const quit = () => { quitting = true; keys.off('keypress', onKey); resolve(); };
     async function onKey(_s, key = {}) {
-      debug(`key ${key.ctrl ? 'ctrl+' : ''}${key.name ?? '?'}${busy ? ' (busy, ignored)' : ''}`);
+      debug(`key ${key.ctrl ? 'ctrl+' : ''}${key.name ?? '?'}${left ? ' (outside the dashboard, ignored)' : busy ? ' (busy, ignored)' : ''}`);
+      if (left) return; // a tool's login or "press any key" has the terminal: the key is theirs, not a dashboard command
       if (key.ctrl && key.name === 'c') return quit();
       if (busy) return;
       wheeled = false;
