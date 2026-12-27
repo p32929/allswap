@@ -112,7 +112,12 @@ function slotCred(p, slot) {
   return cred;
 }
 
-const sameCred = (a, b) => JSON.stringify(a.secrets) === JSON.stringify(b.secrets) && JSON.stringify(a.files) === JSON.stringify(b.files);
+// p.comparable(cred), if a provider has it, drops what may differ without being another login (e.g. where a token is stored).
+const sameCred = (a, b, p) => {
+  const c = (x) => (p?.comparable ? p.comparable(x) : x);
+  const [x, y] = [c(a), c(b)];
+  return JSON.stringify(x.secrets) === JSON.stringify(y.secrets) && JSON.stringify(x.files) === JSON.stringify(y.files);
+};
 
 function liveOrThrow(p) {
   const live = readLive(p);
@@ -271,7 +276,7 @@ const commands = {
     console.log(`${p.id}: live login ${email}`);
     try { for (const n of JSON.parse(fs.readFileSync(importMarker(p), 'utf8')).notes ?? []) console.log(`import: ${n}`); } catch {}
     console.log(slot ? `active slot: ${slot.number}${data.active !== slot.number ? ` (stored label said ${data.active ?? 'none'}; corrected)` : ''}` : 'active slot: none (not saved; run add)');
-    if (slot) console.log(`slot backup ${sameCred(live, loadSlot(p, slot.number)) ? 'matches live login' : 'differs from live login (token refreshed since last save)'}`);
+    if (slot) console.log(`slot backup ${sameCred(live, loadSlot(p, slot.number), p) ? 'matches live login' : 'differs from live login (token refreshed since last save)'}`);
   },
 
   async usage(p, arg) {
@@ -296,7 +301,7 @@ const commands = {
       const out = activeSlot(data, before.email);
       if (out) saveSlot(p, out.number, before);
     }
-    if (before && sameCred(before, targetCred)) {
+    if (before && sameCred(before, targetCred, p)) {
       save(p.id, { ...data, active: target.number });
       return console.log(`Already on slot ${target.number}: ${target.email}`);
     }
@@ -308,7 +313,7 @@ const commands = {
     try {
       writeLive(p, targetCred);
       const now = readLive(p);
-      if (!now || !sameCred(now, targetCred)) throw new Error('verification after write failed');
+      if (!now || !sameCred(now, targetCred, p)) throw new Error('verification after write failed');
     } catch (e) {
       if (before) writeLive(p, { secrets: before.raw, files: before.files }); // restore
       throw new Error(`switch failed, previous login restored: ${e.message}`);

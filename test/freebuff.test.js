@@ -23,6 +23,7 @@ test('freebuff switch writes the token to its file, never the Keychain; reads ne
   assert.deepEqual(file.other, { keep: 1 });
   assert.equal(inKeychain(), false);
   assert.equal(fb.read().secrets.token, 'TOKEN-A');
+  assert.equal(fb.read().files.profile, cred('a@x.y', 'TOKEN-A').files.profile); // read back = what was written (a switch verifies this)
   // Freebuff starts and moves the token into the Keychain: the file says tokenStore keychain, no token
   fs.writeFileSync(CREDS, JSON.stringify({ default: { id: 'x', email: 'a@x.y', tokenStore: 'keychain' } }));
   const r = fb.read();
@@ -32,4 +33,10 @@ test('freebuff switch writes the token to its file, never the Keychain; reads ne
   // a different account signed in outside aswap: aswap's copy is not used for it
   fs.writeFileSync(CREDS, JSON.stringify({ default: { id: 'y', email: 'b@x.y', tokenStore: 'keychain' } }));
   assert.equal(fb.read(), null); // (its token would be read from the Keychain; there is none here)
+});
+
+test('freebuff: a saved profile with or without tokenStore is the same login', () => {
+  const a = { secrets: { token: 'T' }, files: { profile: JSON.stringify({ id: 'x', email: 'a@x.y' }) } };
+  const b = { secrets: { token: 'T' }, files: { profile: JSON.stringify({ id: 'x', email: 'a@x.y', tokenStore: 'keychain' }) } };
+  assert.deepEqual(fb.comparable(a), fb.comparable(b));
 });

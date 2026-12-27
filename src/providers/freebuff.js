@@ -75,10 +75,19 @@ export default {
   secretKeys: ['token'],
   files: [],
   identity: (files) => (files.profile ? labelOf(JSON.parse(files.profile)) : null),
+  // Same login whether the token sits in the file or the Keychain: tokenStore only says where (older saves lack it).
+  comparable(cred) {
+    if (!cred.files?.profile) return cred;
+    const { tokenStore, authToken, ...rest } = JSON.parse(cred.files.profile);
+    return { ...cred, files: { ...cred.files, profile: JSON.stringify(rest) } };
+  },
   read() {
     let cfg;
     try { cfg = JSON.parse(readRaw()); } catch { return null; }
-    const { authToken, ...profile } = cfg.default || {};
+    // The profile in the form Freebuff writes it (tokenStore "keychain" last), whether the token is in the file (after an
+    // aswap switch) or the Keychain: so a login read back after a switch is identical to the saved one.
+    const { authToken, tokenStore, ...rest } = cfg.default || {};
+    const profile = { ...rest, tokenStore: 'keychain' };
     const email = labelOf(profile);
     const token = authToken || (email ? keychainToken(email) : null);
     return token && email ? { email, secrets: { token }, files: { profile: JSON.stringify(profile) }, raw: { token } } : null;
