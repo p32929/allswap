@@ -340,10 +340,16 @@ export async function dashboard(api) {
     if (quitting) return; // never reopen the screen of a dashboard that is closing
     enter();
     dog.resume();
-    loading('Loading accounts…');
     msg = ok ? { ok: true, text: again ? `Signed in again as ${again.email}` : `Added a ${g.p.name} account` } : { ok: false, text: again ? 'Sign-in failed (nothing changed)' : 'Add failed (previous login restored)' };
+    // The new list at once from what aswap saved (no Keychain reads), "checking…" in the header; then the live logins
+    // and fresh usage for every tool (checks running when the login started timed out while it had the terminal).
+    reload({ quick: true });
+    pending++; draw();
+    await new Promise((r) => setTimeout(r, 10)); // let that frame reach the screen before the slower reads
+    pending--;
+    if (quitting) return;
     reload();
-    refreshUsage(g);
+    refreshUsage();
   }
 
   // Update: leave the dashboard, run npm with the terminal attached, then ask for a restart.
