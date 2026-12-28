@@ -20,7 +20,11 @@ function stop(why) {
     try { fs.writeSync(2, '\\n' + text + '\\n'); } catch {}
     process.kill(process.pid, 'SIGKILL'); // a stuck main thread can't run exit handlers
   };
-  setTimeout(finish, 5000); // stuck in native code: it never pauses
+  setTimeout(() => { // stuck in native code: it never pauses. On macOS, sample shows which native call it is.
+    let native = '';
+    if (process.platform === 'darwin') try { native = process.getBuiltinModule('node:child_process').spawnSync('/usr/bin/sample', [String(process.pid), '1'], { encoding: 'utf8', timeout: 15000 }).stdout || ''; } catch {}
+    finish(native && '(not in JavaScript: a blocking call)\\n\\nnative stacks (sample):\\n' + native);
+  }, 5000);
   try { // pausing works even inside an endless loop
     const s = new inspector.Session();
     s.connectToMainThread();

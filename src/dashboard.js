@@ -204,8 +204,12 @@ export async function dashboard(api) {
     draw();
   }
 
+  let drainWait = false;
   function draw() {
     if (quitting) return;
+    // The terminal hasn't taken the last frame yet (window asleep, busy, or not reading): skip frames and draw once it
+    // catches up. Writing anyway only piles frames up in memory.
+    if (out.writableLength > 0) { if (!drainWait) { drainWait = true; out.once('drain', () => { drainWait = false; draw(); }); } return; }
     const W = out.columns || 100, H = out.rows || 30;
     const narrow = W < 64; // very narrow: the email gets its own line, the limits go below it
     const longest = Math.max(14, ...groups.flatMap((g) => g.slots.map((s) => s.email.length)));
@@ -328,9 +332,13 @@ export async function dashboard(api) {
   const sane = () => { if (process.platform !== 'win32' && process.stdin.isTTY) spawnSync('stty', ['sane'], { stdio: ['inherit', 'ignore', 'ignore'] }); };
   // 1000h + 1006h: the terminal sends mouse-wheel events to aswap instead of scrolling its own window,
   // so the wheel scrolls only the list; 1007l: never turn the wheel into arrow keys.
-  const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l${ESC}?1000h${ESC}?1006h`); process.stdin.setRawMode(true); process.stdin.resume(); };
+  // Non-blocking output while the dashboard is up: on macOS/Linux a write to a terminal that stops reading (an asleep
+  // or busy window) blocks the whole program, so aswap froze until the watchdog stopped it. Blocking again whenever
+  // the terminal is handed to a tool (it shares the setting) and on the way out.
+  const setBlocking = (v) => out._handle?.setBlocking?.(v);
+  const enter = () => { left = false; out.write(`${ESC}?1049h${ESC}?25l${ESC}?1007l${ESC}?1000h${ESC}?1006h`); setBlocking(false); process.stdin.setRawMode(true); process.stdin.resume(); };
   const LEAVE = `${ESC}?1000l${ESC}?1006l${ESC}?1007h${ESC}?25h${ESC}?1049l`; // mouse off, cursor on, normal screen
-  const leave = () => { if (left) return; left = true; process.stdin.setRawMode(false); process.stdin.pause(); out.write(LEAVE); };
+  const leave = () => { if (left) return; left = true; setBlocking(true); process.stdin.setRawMode(false); process.stdin.pause(); out.write(LEAVE); };
 
   // Run a command whose console output becomes the status line.
   async function quiet(fn) {
