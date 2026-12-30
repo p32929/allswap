@@ -37,3 +37,8 @@ export function slowCall(what, r, ms) {
   if (ms > 1000 || r.error || r.signal) debug(`slow ${what} ${ms}ms status=${r.status}${r.signal ? ` signal=${r.signal}` : ''}${r.error ? ` error=${r.error.code ?? r.error.message}` : ''}`);
   return r;
 }
+
+// An error thrown from inside Node's own fetch (undici) on a timer, outside any request: e.g. "socket idle timeout"
+// when an HTTP/2 connection goes quiet during a network hiccup. The request it belonged to fails on its own
+// timeout; this one has no catcher and would end aswap, so it is logged and ignored.
+export const strayNetworkError = (e) => /node:internal\/deps\/undici\//.test(e?.stack ?? '');

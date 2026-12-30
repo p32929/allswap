@@ -7,7 +7,7 @@ import { notify } from './notify.js';
 import * as upd from './update.js';
 import { readLastSwitch, load, ROOT } from './store.js';
 import { watchdog } from './watchdog.js';
-import { debug, step as logStep, mem, LOG_FILE, setLogging, logging } from './log.js';
+import { debug, step as logStep, mem, LOG_FILE, setLogging, logging, strayNetworkError } from './log.js';
 import { spawnSync } from 'node:child_process';
 
 // ── pure helpers (tested) ──
@@ -150,7 +150,7 @@ export function restoreOnDeath(restore, proc = process) {
     off();
     proc.kill(proc.pid, sig); // die the normal way
   }]);
-  handlers.push(['uncaughtExceptionMonitor', safe], ['exit', safe]); // the monitor runs before node prints the error
+  handlers.push(['uncaughtExceptionMonitor', (e) => { if (!strayNetworkError(e)) safe(); }], ['exit', safe]); // the monitor runs before node prints the error
   const off = () => handlers.forEach(([e, h]) => proc.off(e, h));
   handlers.forEach(([e, h]) => proc.on(e, h));
   return off;
