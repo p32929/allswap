@@ -362,7 +362,7 @@ export async function dashboard(api) {
       autoRun = auto.check(api, { dryRun: !!process.env.ASWAP_AUTO_DRYRUN, log: auto.logLine, signal: abort.signal });
       const events = await autoRun;
       debug(`auto check end, ${events.length} switch(es) ${mem()}`);
-      for (const e of events) { msg = { ok: true, text: e.text }; if (auto.readSettings().notify) notify(e.text); }
+      for (const e of events) { msg = { ok: true, text: `Auto mode at ${new Date(e.at).toTimeString().slice(0, 5)}: ${e.text}`, detail: [`why: ${e.why}`] }; if (auto.readSettings().notify) notify(e.text); }
       for (const g of groups) g.cache = use.loadCache(g.p.id); // the check fetched fresh usage: show it
       checkedAt = Date.now();
       if (!quitting) reload();

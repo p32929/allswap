@@ -158,3 +158,16 @@ test('almost full and another account has far more room: leaves even though it r
   assert.match(d.reason, /almost at its limit/);
 });
 
+
+// Seen for real: Claude account A's 5h window used up (100%), B at 94% of its week (past aswap's 90% limit, but
+// still usable). Staying on A ("all accounts at the limit") left Claude with nothing; B's last 6% must be used.
+test('decide: everything past the limit, current used up -> the account that still has some left', () => {
+  const now = Date.parse('2026-12-30T19:30:00Z'), iso = (h) => new Date(now + h * 3600e3).toISOString();
+  const a = summarize(1, { at: now, items: [{ label: 'week', percentLeft: 27, resetsAt: iso(6) }, { label: '5h', percentLeft: 0, resetsAt: iso(4) }] }, now);
+  const b = summarize(2, { at: now, items: [{ label: 'week', percentLeft: 6, resetsAt: iso(18) }, { label: 'fable', percentLeft: 100, resetsAt: iso(18) }] }, now);
+  const d = decide({ accounts: [a, b], current: 1, lastSwitchAt: now - 10 * 60e3, now });
+  assert.equal(d.switchTo, 2);
+  assert.match(d.reason, /6% still left/);
+  // and from B it never goes back to the used-up A
+  assert.equal(decide({ accounts: [a, b], current: 2, lastSwitchAt: now, now }).switchTo, null);
+});

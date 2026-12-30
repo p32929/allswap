@@ -72,6 +72,12 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
     const why = room(cur) <= 0 ? `limit reached (${Math.round(cur.used)}% used)` : `would reach its limit in ~${Math.max(1, Math.round(eta))} min (+${pace.toFixed(1)}%/min)`;
     const to = (known.length && best(known)) || (open.length && roomiest(open)) || nextUnknown();
     if (to && (to.unknown || room(to) > room(cur))) return go(to, why);
+    // Every account is past aswap's safety limit, but this one is fully used up while another still has some
+    // quota left (e.g. 94% of its week): use that rest rather than sit on an account that can't work at all.
+    if (cur.used >= 100) {
+      const rest = others.filter((a) => a.used < 100).sort((a, b) => a.used - b.used || a.slot - b.slot)[0];
+      if (rest) return go(rest, `used up (100%); ${Math.round(100 - rest.used)}% still left there`);
+    }
     return stay(room(cur) <= 0 ? 'all accounts at the limit; waiting for a reset' : `${why}; no account with more room`);
   }
 
@@ -191,7 +197,7 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       try { await api.commands.switch(p, String(to.number)); } finally { Object.assign(console, saved); }
       states[p.id] = { ...d.state, lastSwitchAt: now };
       log(`${head}  switched -> ${to.email}: ${d.reason}`);
-      events.push({ tool: p.id, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
+      events.push({ tool: p.id, at: now, why: d.reason, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
     } catch (e) {
       failed = true;
       log(`${stamp(now)}  ${p.id}  error: ${e.message}`);
