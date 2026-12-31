@@ -19,11 +19,20 @@ const ETA_MS = 10 * 60e3;    // leave an account that will reach its limit withi
 const NEAR = 10;             // a target needs at least this many points of room
 const BETTER = 30;           // an almost-full account is left for one with this much more room, even if it resets later
 const HIST_MS = 30 * 60e3;   // how far back the pace is measured
+const AT_RISK_MS = 24 * 3600e3; // a long window (week, month) counts as "would be lost" only in its last day
+const USE_FIRST = 20;          // ...and only with at least this many points of room in it: smaller isn't worth a restart
+const FIRST_GAP = 60 * 60e3;   // moving for it needs its quota to be lost at least this much sooner than the current one's
+const SHORT_MS = 5 * 3600e3;   // a short window that hasn't started yet: its quota is gone in about this long if unused
+// "3h 10m", "45m", "2d 4h"
+export const dur = (ms) => { const m = Math.max(1, Math.round(ms / 60e3)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d${h ? ` ${h}h` : ''}` : h ? `${h}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`; };
 
-// An account that is fine is never left: every switch makes you restart the tool. Auto mode moves only when the
-// current account is at (or about to hit) its limit, almost full, dead, or has had no numbers for a while; then it
-// picks the target whose quota would be lost first (soonest reset).
-// accounts: [{ slot, used, room?, resetAt (ms|null), unknown }]. room = points left before its own limit
+// Use first what would be lost first. A 5-hour (or daily) window's quota is gone when it resets, used or not; a
+// week's only at the end of the week. So an account whose short window has room is used before another account's
+// week, and a week (or month) is hurried only in its last day. Otherwise an account is kept (every switch means
+// restarting the tool) until it's at or about to hit its limit, almost full, dead, or unreadable.
+// accounts: [{ slot, used, room?, resetAt (ms|null), expiresAt?, expires?, unknown }]. expiresAt = when quota of it
+// that's unused would be lost (soonest such window; null = nothing at risk), expires = that window's label.
+// room = points left before its own limit
 // (from summarize; LIMIT - used when missing). state: { unknownSince, hist } (copied, never
 // mutated). -> { switchTo: slot|null, reason, state }
 export function decide({ accounts, current, lastSwitchAt = null, now, state = {} }) {
@@ -43,7 +52,8 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
   };
   const room = (a) => a.room ?? LIMIT - a.used;
   const key = (a) => a.resetAt ?? Infinity; // no known reset = the farthest one
-  const best = (list) => [...list].sort((a, b) => key(a) - key(b) || a.used - b.used || a.slot - b.slot)[0]; // soonest reset: its quota would be wasted first
+  const exp = (a) => a.expiresAt ?? Infinity;
+  const best = (list) => [...list].sort((a, b) => exp(a) - exp(b) || key(a) - key(b) || a.used - b.used || a.slot - b.slot)[0]; // whose quota would be lost first
   const roomiest = (list) => [...list].sort((a, b) => room(b) - room(a) || a.slot - b.slot)[0];
   const others = accounts.filter((a) => a !== cur && !a.unknown && !a.dead);
   const known = others.filter((a) => room(a) >= NEAR);             // good targets
@@ -89,7 +99,15 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
     if (to && room(to) >= room(cur) + BETTER) return go(to, `almost at its limit (${Math.round(cur.used)}% used); ${Math.round(room(to))} points of room elsewhere`);
   }
 
-  return stay(`fine here (${Math.round(cur.used)}% used); stays until it nears its limit`);
+  // Use first what would be lost first: another account's short window (or a week in its last day) still has room
+  // and resets well before anything of this one's would be lost.
+  const urgent = best(known.filter((a) => a.expiresAt != null && room(a) >= USE_FIRST));
+  if (urgent && exp(urgent) < exp(cur) - FIRST_GAP) {
+    const lost = urgent.expiresStarted === false ? `every hour it isn't used is lost` : `the rest is lost when it resets in ${dur(urgent.expiresAt - now)}`;
+    return go(urgent, `use its ${urgent.expires} first: ${lost}`);
+  }
+  if (cur.expiresAt != null) return stay(`using its ${cur.expires} first (${cur.expiresStarted === false ? 'not started yet' : `resets in ${dur(cur.expiresAt - now)}`})`);
+  return stay(`fine here (${Math.round(cur.used)}% used); nothing elsewhere would be lost sooner`);
 }
 
 // ── usage cache entry -> decide() account ──
@@ -116,7 +134,16 @@ export function summarize(slot, entry, now = Date.now()) {
   // gets the earlier SHORT_LIMIT.
   const short = (i) => /^(\d+h|5h|session|hour|day|daily)\b/i.test(i.label) || (i.resetsAt && Date.parse(i.resetsAt) - now < 6 * 3600e3);
   const room = Math.min(...pct.map((i) => (short(i) ? SHORT_LIMIT : LIMIT) - (100 - i.percentLeft)));
-  return { slot, used: 100 - worst.percentLeft, room, resetAt: Number.isNaN(t) ? null : t, unknown: false };
+  // When unused quota would be lost: a short window at its reset (one not started yet: in about 5 h), a long one at
+  // its reset only within its last day; only windows with real room count.
+  let expiresAt = null, expires = null, expiresStarted = null;
+  for (const i of pct) {
+    if ((short(i) ? SHORT_LIMIT : LIMIT) - (100 - i.percentLeft) < USE_FIRST) continue;
+    const at = i.resetsAt ? Date.parse(i.resetsAt) : short(i) ? now + SHORT_MS : null;
+    if (at == null || Number.isNaN(at) || (!short(i) && at - now > AT_RISK_MS)) continue;
+    if (expiresAt == null || at < expiresAt) { expiresAt = at; expires = i.label; expiresStarted = !!i.resetsAt; }
+  }
+  return { slot, used: 100 - worst.percentLeft, room, resetAt: Number.isNaN(t) ? null : t, expiresAt, expires, expiresStarted, unknown: false };
 }
 
 // ── files: settings, per-tool state, lock, log ──
@@ -124,6 +151,8 @@ const file = (n) => path.join(ROOT, n);
 const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
 // The last background (auto mode) error per tool: { toolId: { text, detail, fix, at } }; cleared by its next good check.
 export const autoErrors = () => Object.fromEntries(Object.entries(readJson('auto-state.json', {})).filter(([, s]) => s?.lastError).map(([k, s]) => [k, s.lastError]));
+// What auto mode last decided per tool and why: { toolId: { text, at } }, shown in the dashboard.
+export const autoDecisions = () => Object.fromEntries(Object.entries(readJson('auto-state.json', {})).filter(([, s]) => s?.decision).map(([k, s]) => [k, s.decision]));
 export const readSettings = () => ({ auto: false, notify: null, ...readJson('settings.json', {}) });
 export const writeSettings = (patch) => writeAtomic(file('settings.json'), JSON.stringify({ ...readSettings(), ...patch }, null, 2) + '\n');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -178,14 +207,14 @@ export async function check(api, { dryRun = false, now = Date.now(), log = () =>
       const d = decide({ accounts, current: cur.number, lastSwitchAt: st.lastSwitchAt ?? null, now, state: st });
       const me = accounts.find((a) => a.slot === cur.number);
       const head = `${stamp(now)}  ${p.id}  ${cur.email} (${me.unknown ? 'usage unknown' : `${Math.round(me.used)}% used`})`;
-      if (d.switchTo == null) { log(`${head}  stay: ${d.reason}`); if (!dryRun) states[p.id] = { ...d.state, lastSwitchAt: st.lastSwitchAt }; continue; }
+      if (d.switchTo == null) { log(`${head}  stay: ${d.reason}`); if (!dryRun) states[p.id] = { ...d.state, lastSwitchAt: st.lastSwitchAt, decision: { text: `stays on ${cur.email}: ${d.reason}`, at: now } }; continue; }
       const to = slots.find((s) => s.number === d.switchTo);
       if (dryRun) { log(`${head}  would switch -> ${to.email}: ${d.reason}`); continue; }
       const running = api.runningPids(p).length > 0;
       const saved = { log: console.log, warn: console.warn };
       console.log = console.warn = () => {};
       try { await api.commands.switch(p, String(to.number)); } finally { Object.assign(console, saved); }
-      states[p.id] = { ...d.state, lastSwitchAt: now };
+      states[p.id] = { ...d.state, lastSwitchAt: now, decision: { text: `moved to ${to.email}: ${d.reason}`, at: now } };
       log(`${head}  switched -> ${to.email}: ${d.reason}`);
       events.push({ tool: p.id, at: now, why: d.reason, text: `${p.name} switched to ${to.email}${running ? ` — restart ${p.name} to use it` : ''}` });
     } catch (e) {

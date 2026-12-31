@@ -132,7 +132,7 @@ function usageCell(g, s, pending, L) { // -> lines (the first goes next to the e
   if (!e.items.length) return [dim('no limits reported')];
   const item = (c) => e.items.find((i) => i.label === c);
   const out = L.table
-    ? [L.cols.map((c, k) => fit(cellText(item(c), L.barW, L.notes), L.widths[k])).join('  ').trimEnd()]
+    ? [L.cols.map((c, k) => fit(item(c) ? cellText(item(c), L.barW, L.notes) : dim('no limit'), L.widths[k])).join('  ').trimEnd()] // the plan has no such window
     : L.cols.filter(item).map((c) => `${dim(c.padEnd(L.labelW))}  ${cellText(item(c), L.barW, L.notes)}`);
   const age = use.ageText(e.at), old = Date.now() - e.at > use.STALE_MS || e.error;
   const tail = e.error ? yellow(`· ${age === 'just now' ? 'last check failed' : `${age.replace(' ago', '')} old, last check failed`} (r)`) : old && age !== 'just now' ? dim(`· ${age.replace(' ago', '')} old`) : '';
@@ -176,7 +176,7 @@ export async function dashboard(api) {
   function reload({ quick = false } = {}) { // accounts, live login and running processes for every tool
     const end = logStep(`reload${quick ? ' (quick)' : ''}`);
     const caches = Object.fromEntries(groups.map((g) => [g.p.id, g.cache]));
-    const autoErr = auto.autoErrors(); // background errors, shown on their tool
+    const autoErr = auto.autoErrors(), autoDec = auto.autoDecisions(); // background errors and decisions, shown on their tool
     groups = Object.values(api.providers).map((p) => {
       let live = null;
       if (quick) { try { const d = load(p.id); live = d.slots[d.active] ?? null; } catch {} }
@@ -185,7 +185,7 @@ export async function dashboard(api) {
       let slots = [], note = null;
       try { slots = api.slots(p); } catch (e) { note = e.message; } // e.g. a tool this OS does not support
       const signedOut = !quick && !live && slots.length > 0; // the tool itself has no usable login right now
-      return { p, slots, note, signedOut, autoError: autoErr[p.id] ?? null, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
+      return { p, slots, note, signedOut, autoError: autoErr[p.id] ?? null, decision: autoDec[p.id] ?? null, last: readLastSwitch(p.id), isLive: (s) => email && s.email.toLowerCase() === email, pids: quick ? [] : api.runningPids(p), cache: caches[p.id] ?? use.loadCache(p.id) };
     });
     const keep = rows[sel], was = sel;
     rows = buildRows(groups);
@@ -266,6 +266,10 @@ export async function dashboard(api) {
       ...(ae.detail ?? []).flatMap((d) => wrap(d, W - 4).map((l, i) => `${i ? '  ' : ' ·'} ${l}`)),
       ...(ae.fix ? wrap(`What to do: ${ae.fix}`, W - 2).map((l) => cyan(` ${l}`)) : []),
     ].slice(0, Math.max(1, H - 8)) : [];
+    // With auto mode on: what it decided for the tool under the cursor, and why.
+    const dec = autoOn && !msgLines && !ae ? rows[sel]?.g?.decision : null;
+    const decLines = dec ? wrap(`Auto mode (${use.ageText(dec.at)}): ${dec.text}`, W - 2).map((l) => dim(` ${l}`)).slice(0, 2) : [];
+    aeLines.push(...decLines);
     const footer = msgLines ? msgLines.length : aeLines.length + hintLines.length;
     const bodyH = Math.max(3, H - 1 - 1 - footer);
     const over = span(0, rows.length - 1) > bodyH; // too many lines: reserve one above and one below for "more" hints
