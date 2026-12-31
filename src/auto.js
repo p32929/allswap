@@ -27,7 +27,7 @@ export const dur = (ms) => { const m = Math.max(1, Math.round(ms / 60e3)), d = M
 // Use first what would be lost first. A 5-hour (or daily) window's quota is gone when it resets, used or not; a
 // week's only at the end of the week. So an account whose short window has room is used before another account's
 // week, and a week (or month) is hurried only in its last day. Otherwise an account is kept (every switch means
-// restarting the tool) until it's at or about to hit its limit, almost full, dead, or unreadable.
+// restarting the tool) until it's at or about to hit its limit, used up, dead, or unreadable.
 // accounts: [{ slot, used, room?, resetAt (ms|null), expiresAt?, expires?, unknown }]. expiresAt = when quota of it
 // that's unused would be lost (soonest such window; null = nothing at risk), expires = that window's label.
 // room = points left before its own limit
