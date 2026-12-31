@@ -64,9 +64,9 @@ test('a single account (or unknown current slot): nothing to do', () => {
 test('summarize: most used item and its reset; unknown without numbers', () => {
   const r = new Date(T0 + H).toISOString();
   const e = { at: T0, items: [{ label: '5h', percentLeft: 80, resetsAt: null }, { label: 'wk', percentLeft: 30, resetsAt: r }, { label: 'x', text: '$1' }] };
-  // 5h is a short window (limit 85); "wk" resets within 6h, so it's short too: room = min(85-20, 85-70) = 15
-  // expiresAt: the 5h window (not started, 65 points of room) would be lost in ~5 h; "wk" has only 15 points: not counted
-  assert.deepEqual(summarize(4, e, T0), { slot: 4, used: 70, room: 15, resetAt: T0 + H, expiresAt: T0 + 5 * H, expires: '5h', expiresStarted: false, unknown: false });
+  // 5h is a short window (limit 90); "wk" resets within 6h, so it's short too: room = min(90-20, 90-70) = 20
+  // expiresAt: "wk" resets in 1 h with 20 points of room (enough to count), so it is lost before the 5h window (not started, ~5 h)
+  assert.deepEqual(summarize(4, e, T0), { slot: 4, used: 70, room: 20, resetAt: T0 + H, expiresAt: T0 + H, expires: 'wk', expiresStarted: true, unknown: false });
   assert.equal(summarize(4, undefined).unknown, true);
   assert.equal(summarize(4, { ...e, error: 'timed out' }).unknown, true);
   assert.equal(summarize(4, { at: T0, items: [{ label: 'b', text: '$1' }] }).unknown, true);
@@ -135,13 +135,13 @@ test('never runs out: leaves when the pace says it would hit the limit within ~1
   assert.equal(d.switchTo, null);
 });
 
-test('a short (5h) window is left at 85%, a weekly one used to 90%', () => {
+test('a short (5h) window is left at 90%, a weekly one is still used at 89%', () => {
   const now = T0, soon = new Date(T0 + 2 * H).toISOString(), week = new Date(T0 + 5 * 24 * H).toISOString();
-  const a5 = summarize(1, { at: now, items: [{ label: '5h', percentLeft: 14, resetsAt: soon }] }, now); // 86% used
+  const a5 = summarize(1, { at: now, items: [{ label: '5h', percentLeft: 10, resetsAt: soon }] }, now); // 90% used
   const b = summarize(2, { at: now, items: [{ label: 'week', percentLeft: 60, resetsAt: week }] }, now);
   assert.ok(a5.room <= 0);
   assert.equal(decide({ accounts: [a5, b], current: 1, lastSwitchAt: T0 - 5 * MIN, now }).switchTo, 2);
-  const aw = summarize(1, { at: now, items: [{ label: 'week', percentLeft: 14, resetsAt: week }] }, now); // 86% used, weekly
+  const aw = summarize(1, { at: now, items: [{ label: 'week', percentLeft: 11, resetsAt: week }] }, now); // 89% used, weekly
   assert.ok(aw.room > 0);
 });
 

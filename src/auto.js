@@ -9,10 +9,9 @@ import { notify } from './notify.js';
 
 export const INTERVAL_MS = 90e3; // the next check starts this long after the previous one finished
 export const every = (ms = INTERVAL_MS) => (ms % 60e3 ? `${Math.round(ms / 1000)}s` : `${ms / 60e3} min`);
-// Limits auto mode never lets an account pass (% used). A short window (5-hour, daily: it resets within
-// hours) is left earlier; long windows (week, month) are used further. Both stay well under 100%, because a
+// Limits auto mode never lets an account pass (% used), short and long windows alike. They stay under 100%, because a
 // check can land a few minutes late and a running tool picks up a switch only at its next token refresh.
-export const LIMIT = 90, SHORT_LIMIT = 85;
+export const LIMIT = 90, SHORT_LIMIT = 90;
 const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (leaving an account about to run out excepted)
 const UNKNOWN_MS = 7 * 60e3 - 30e3; // an unknown account is kept ~7 min (30s slack: the check that switched ran a bit before `now`)
 const ETA_MS = 10 * 60e3;    // leave an account that will reach its limit within this long at its current pace
