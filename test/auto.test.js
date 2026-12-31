@@ -6,33 +6,29 @@ import { notifyCommand } from '../src/notify.js';
 const MIN = 60e3, H = 60 * MIN, T0 = Date.parse('2026-12-18T12:00:00Z');
 const acct = (slot, used, resetAt = null, unknown = false) => ({ slot, used, resetAt, unknown });
 
-test('equal resets from 0: levels 50 -> 75, then each up to its limit (90%), alternating', () => {
+test('equal resets from 0: an account is kept until it is almost full (85%), then the other one', () => {
   const used = { 1: 0, 2: 0 }, reset = T0 + 3 * H;
   let cur = 1, state = {}, last = null, now = T0;
   const seq = [];
-  for (let i = 0; i < 80 && seq.length < 5; i++, now += 50 * MIN) {
+  for (let i = 0; i < 80 && seq.length < 2; i++, now += 50 * MIN) {
     used[cur] += 5;
     const d = decide({ accounts: [acct(1, used[1], reset), acct(2, used[2], reset)], current: cur, lastSwitchAt: last, now, state });
     state = d.state;
     if (d.switchTo) { seq.push(`${cur}@${used[cur]}`); cur = d.switchTo; last = now; }
   }
-  assert.deepEqual(seq, ['1@50', '2@50', '1@75', '2@75', '1@90']); // then B climbs to 90 too: all at the limit, nowhere to go
+  assert.deepEqual(seq, ['1@85', '2@90']); // no switch before 85; B is then used to its limit and the last of A follows
 });
 
-test('small fast-reset A vs big weekly B: use A, B is the reserve, 45 min gap', () => {
+// Seen for real (Code Buddy, Omi): both accounts fine (0% used after a reset), and auto mode switched anyway because
+// the other one "resets sooner". Every switch means restarting the tool: an account that's fine is kept.
+test('an account that is fine is never left, whatever the others look like', () => {
   const week = T0 + 6 * 24 * H;
-  // on A (5h reset) at 95% -> B immediately
-  let d = decide({ accounts: [acct(1, 96, T0 + 1 * H), acct(2, 10, week)], current: 1, lastSwitchAt: T0 - 5 * MIN, now: T0 });
-  assert.equal(d.switchTo, 2);
-  // on A mid-way: stay (A resets sooner than B)
-  assert.equal(decide({ accounts: [acct(1, 40, T0 + 3 * H), acct(2, 10, week)], current: 1, lastSwitchAt: null, now: T0 }).switchTo, null);
-  // on B, A has just reset; only 30 min since the switch -> wait
-  const reset = [acct(1, 0, T0 + 35 * MIN + 5 * H), acct(2, 20, week)];
-  assert.equal(decide({ accounts: reset, current: 2, lastSwitchAt: T0, now: T0 + 30 * MIN }).switchTo, null);
-  // 45 min -> back to A
-  d = decide({ accounts: reset, current: 2, lastSwitchAt: T0, now: T0 + 45 * MIN });
-  assert.equal(d.switchTo, 1);
-  assert.match(d.reason, /before you lose it/);
+  assert.equal(decide({ accounts: [acct(1, 0, week), acct(2, 0, T0 + 2 * 24 * H)], current: 1, lastSwitchAt: null, now: T0 }).switchTo, null);
+  assert.equal(decide({ accounts: [acct(1, 0, T0 + 5 * H), acct(2, 2, T0 + 1 * H)], current: 1, lastSwitchAt: null, now: T0 }).switchTo, null);
+  const d = decide({ accounts: [acct(1, 60, T0 + 3 * H), acct(2, 0, T0 + 1 * H)], current: 1, lastSwitchAt: null, now: T0 });
+  assert.equal(d.switchTo, null); assert.match(d.reason, /fine here/);
+  // when it does have to go, the target is the one whose quota would be lost first (soonest reset)
+  assert.equal(decide({ accounts: [acct(1, 96, week), acct(2, 10, week), acct(3, 40, T0 + 2 * H)], current: 1, lastSwitchAt: null, now: T0 }).switchTo, 3);
 });
 
 test('hard limit ignores the 45-min rule', () => {
@@ -45,24 +41,19 @@ test('all accounts at 95%+: stay put', () => {
   assert.equal(d.switchTo, null);
 });
 
-test('unknown account: kept ~7 min, then moved on (round-robin, no bounce)', () => {
-  // A at the limit, B and C unknown -> B first
+test('unknown account: kept ~7 min, then only moved to an account known to have room', () => {
+  // A at the limit, B and C unknown -> B first (leaving a full account for an unread one is still better)
   let d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 1, now: T0 });
   assert.equal(d.switchTo, 2);
   // on B, 3 min later: keep it
-  let s = d.state;
-  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 2, lastSwitchAt: T0, now: T0 + 3 * MIN, state: s });
+  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 2, lastSwitchAt: T0, now: T0 + 3 * MIN, state: d.state });
   assert.equal(d.switchTo, null);
-  // 7 min: still unknown -> next account (C), not back to A
+  // 7 min, still unknown, nothing known with room: stay (no hopping between unread accounts)
   d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 2, lastSwitchAt: T0, now: T0 + 7 * MIN, state: d.state });
+  assert.equal(d.switchTo, null);
+  // numbers come back for C with room: go there
+  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 10, T0 + 2 * H)], current: 2, lastSwitchAt: T0, now: T0 + 30 * MIN, state: { unknownSince: { 2: T0 } } });
   assert.equal(d.switchTo, 3);
-  // C is unknown too: after 7 more minutes goes on (round-robin to B)
-  s = d.state;
-  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 0, null, true), acct(3, 0, null, true)], current: 3, lastSwitchAt: T0 + 7 * MIN, now: T0 + 14 * MIN, state: s });
-  assert.equal(d.switchTo, 2);
-  // numbers come back for B: known candidate wins over unknown
-  d = decide({ accounts: [acct(1, 98, T0 + H), acct(2, 10, T0 + 2 * H), acct(3, 0, null, true)], current: 3, lastSwitchAt: T0, now: T0 + 30 * MIN, state: { unknownSince: { 3: T0 } } });
-  assert.equal(d.switchTo, 2);
 });
 
 test('a single account (or unknown current slot): nothing to do', () => {

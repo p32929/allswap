@@ -13,17 +13,18 @@ export const every = (ms = INTERVAL_MS) => (ms % 60e3 ? `${Math.round(ms / 1000)
 // hours) is left earlier; long windows (week, month) are used further. Both stay well under 100%, because a
 // check can land a few minutes late and a running tool picks up a switch only at its next token refresh.
 export const LIMIT = 90, SHORT_LIMIT = 85;
-export const LEVELS = [50, 75]; // balancing between accounts that reset together; after 75 the limit applies
 const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (leaving an account about to run out excepted)
-const SIMILAR = 60 * 60e3;   // resets this close count as "the same time"
 const UNKNOWN_MS = 7 * 60e3 - 30e3; // an unknown account is kept ~7 min (30s slack: the check that switched ran a bit before `now`)
 const ETA_MS = 10 * 60e3;    // leave an account that will reach its limit within this long at its current pace
 const NEAR = 10;             // a target needs at least this many points of room
 const BETTER = 30;           // an almost-full account is left for one with this much more room, even if it resets later
 const HIST_MS = 30 * 60e3;   // how far back the pace is measured
 
+// An account that is fine is never left: every switch makes you restart the tool. Auto mode moves only when the
+// current account is at (or about to hit) its limit, almost full, dead, or has had no numbers for a while; then it
+// picks the target whose quota would be lost first (soonest reset).
 // accounts: [{ slot, used, room?, resetAt (ms|null), unknown }]. room = points left before its own limit
-// (from summarize; LIMIT - used when missing). state: { unknownSince, level, levelSlot, hist } (copied, never
+// (from summarize; LIMIT - used when missing). state: { unknownSince, hist } (copied, never
 // mutated). -> { switchTo: slot|null, reason, state }
 export function decide({ accounts, current, lastSwitchAt = null, now, state = {} }) {
   const st = { ...state, unknownSince: {} };
@@ -38,7 +39,6 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
   if (accounts.length < 2 || !cur) return stay('needs 2+ saved accounts');
   const go = (a, reason) => {
     st.unknownSince = a.unknown ? { [a.slot]: now } : {};
-    delete st.level; delete st.levelSlot;
     return { switchTo: a.slot, reason, state: st };
   };
   const room = (a) => a.room ?? LIMIT - a.used;
@@ -49,7 +49,7 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
   const known = others.filter((a) => room(a) >= NEAR);             // good targets
   const open = others.filter((a) => room(a) > 0);                  // still under their limit
   const sorted = [...accounts].sort((a, b) => a.slot - b.slot);
-  const nextUnknown = () => { // round-robin: the next unknown account after the current one
+  const nextUnknown = () => { // the next unknown account after the current one (only to leave a full account)
     for (let k = 1; k < sorted.length; k++) { const a = sorted[(sorted.indexOf(cur) + k) % sorted.length]; if (a.unknown && !a.hold) return a; }
   };
 
@@ -60,8 +60,9 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
     const since = state.unknownSince?.[cur.slot] ?? now;
     st.unknownSince = { [cur.slot]: since };
     if (now - since < UNKNOWN_MS) return stay('current account has no usage numbers yet; keeping it for 7 min');
-    const to = (known.length && best(known)) || nextUnknown();
-    return to ? go(to, 'no usage numbers for 7+ min; moving to the next account') : stay('no usage numbers and nowhere to go');
+    // Only to an account known to have room: hopping between accounts nobody can read tells nothing new.
+    const to = known.length && best(known);
+    return to ? go(to, `no usage numbers for 7+ min; ${Math.round(room(to))} points of room there`) : stay('no usage numbers here or elsewhere; staying');
   }
 
   // Never let it run out: leave now if it's at its limit, or will be within ~10 min at its current pace.
@@ -88,22 +89,7 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
     if (to && room(to) >= room(cur) + BETTER) return go(to, `almost at its limit (${Math.round(cur.used)}% used); ${Math.round(room(to))} points of room elsewhere`);
   }
 
-  // Accounts whose reset comes (about) first, current one included.
-  const pool = [cur, ...known];
-  const firstReset = Math.min(...pool.map(key));
-  const soon = pool.filter((a) => key(a) === firstReset || key(a) - firstReset <= SIMILAR);
-  if (soon.includes(cur) && soon.length > 1) { // level balancing starts a new round each time we land on an account
-    if (state.levelSlot !== cur.slot || state.level == null) {
-      const low = Math.min(...soon.map((a) => a.used));
-      st.levelSlot = cur.slot; st.level = LEVELS.find((l) => l > low) ?? Infinity; // past the last level: until its limit
-    }
-  }
-  if (!soon.includes(cur)) return go(best(soon), 'use it before you lose it: resets sooner');
-  if (soon.length < 2) return stay('nothing better');
-  if (cur.used < st.level) return stay(st.level === Infinity ? 'using it up to its limit' : `balancing: below ${st.level}%`);
-  const to = soon.filter((a) => a !== cur).sort((a, b) => a.used - b.used || a.slot - b.slot)[0];
-  if (to.used > cur.used) { st.level = LEVELS.find((l) => l > cur.used) ?? Infinity; return stay('the others are used more'); }
-  return go(to, `balancing: reached ${st.level}%`);
+  return stay(`fine here (${Math.round(cur.used)}% used); stays until it nears its limit`);
 }
 
 // ── usage cache entry -> decide() account ──
