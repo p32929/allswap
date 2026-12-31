@@ -6,7 +6,7 @@ import { notifyCommand } from '../src/notify.js';
 const MIN = 60e3, H = 60 * MIN, T0 = Date.parse('2026-12-18T12:00:00Z');
 const acct = (slot, used, resetAt = null, unknown = false) => ({ slot, used, resetAt, unknown });
 
-test('equal resets from 0: an account is kept until it is almost full (85%), then the other one', () => {
+test('equal resets from 0: an account is kept until it is at its limit (90%), then the other one', () => {
   const used = { 1: 0, 2: 0 }, reset = T0 + 3 * H;
   let cur = 1, state = {}, last = null, now = T0;
   const seq = [];
@@ -16,7 +16,7 @@ test('equal resets from 0: an account is kept until it is almost full (85%), the
     state = d.state;
     if (d.switchTo) { seq.push(`${cur}@${used[cur]}`); cur = d.switchTo; last = now; }
   }
-  assert.deepEqual(seq, ['1@85', '2@90']); // no switch before 85; B is then used to its limit and the last of A follows
+  assert.deepEqual(seq, ['1@90', '2@100']); // no switch before 90; B is then used up and the last 10% of A follows
 });
 
 // Seen for real (Code Buddy, Omi): both accounts fine (0% used after a reset), and auto mode switched anyway because
@@ -144,13 +144,6 @@ test('a short (5h) window is left at 90%, a weekly one is still used at 89%', ()
   const aw = summarize(1, { at: now, items: [{ label: 'week', percentLeft: 11, resetsAt: week }] }, now); // 89% used, weekly
   assert.ok(aw.room > 0);
 });
-
-test('almost full and another account has far more room: leaves even though it resets sooner', () => {
-  const d = decide({ accounts: [{ ...acct(1, 84, T0 + 2 * H), room: 6 }, { ...acct(2, 10, T0 + 5 * 24 * H), room: 80 }], current: 1, lastSwitchAt: null, now: T0 });
-  assert.equal(d.switchTo, 2);
-  assert.match(d.reason, /almost at its limit/);
-});
-
 
 // Seen for real: Claude account A's 5h window used up (100%), B at 94% of its week (past aswap's 90% limit, but
 // still usable). Staying on A ("all accounts at the limit") left Claude with nothing; B's last 6% must be used.

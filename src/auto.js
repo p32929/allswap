@@ -16,7 +16,6 @@ const MIN_GAP = 45 * 60e3;   // no flip-flopping between switches (leaving an ac
 const UNKNOWN_MS = 7 * 60e3 - 30e3; // an unknown account is kept ~7 min (30s slack: the check that switched ran a bit before `now`)
 const ETA_MS = 10 * 60e3;    // leave an account that will reach its limit within this long at its current pace
 const NEAR = 10;             // a target needs at least this many points of room
-const BETTER = 30;           // an almost-full account is left for one with this much more room, even if it resets later
 const HIST_MS = 30 * 60e3;   // how far back the pace is measured
 const AT_RISK_MS = 24 * 3600e3; // a long window (week, month) counts as "would be lost" only in its last day
 const USE_FIRST = 20;          // ...and only with at least this many points of room in it: smaller isn't worth a restart
@@ -92,12 +91,6 @@ export function decide({ accounts, current, lastSwitchAt = null, now, state = {}
   }
 
   if (lastSwitchAt != null && now - lastSwitchAt < MIN_GAP) return stay('switched less than 45 min ago');
-  // Almost full, and another account has far more room: go, even if this one resets sooner.
-  if (room(cur) < NEAR) {
-    const to = roomiest(known);
-    if (to && room(to) >= room(cur) + BETTER) return go(to, `almost at its limit (${Math.round(cur.used)}% used); ${Math.round(room(to))} points of room elsewhere`);
-  }
-
   // Use first what would be lost first: another account's short window (or a week in its last day) still has room
   // and resets well before anything of this one's would be lost.
   const urgent = best(known.filter((a) => a.expiresAt != null && room(a) >= USE_FIRST));
