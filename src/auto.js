@@ -114,9 +114,13 @@ export function summarize(slot, entry, now = Date.now()) {
   const pct = (entry?.items ?? []).filter(use.hasPercent);
   if (use.isDead(entry?.error)) return { slot, used: 100, room: -100, resetAt: null, unknown: false, dead: true }; // never switch to a dead login; leave it if current
   const resetPassed = pct.some((i) => i.resetsAt && Date.parse(i.resetsAt) <= now);
-  const recent = entry?.items && now - entry.at < LAST_KNOWN_MS && !resetPassed;
+  // Usage only goes up until a reset, so a used-up window stays used up however old the numbers are: a tool whose
+  // usage can't be read right now (Copilot without its cache) still counts as full until that window resets.
+  const full = pct.some((i) => i.percentLeft <= 0 && i.resetsAt && Date.parse(i.resetsAt) > now);
+  const recent = entry?.items && (now - entry.at < LAST_KNOWN_MS || full) && !resetPassed;
   if (entry?.error && !(recent && pct.length)) {
-    if (/open \S+ once|refreshes it when you use it|token expired/i.test(entry.error)) return { slot, used: 0, resetAt: null, unknown: true, hold: true };
+    // Numbers that only come back once the tool itself is used: switching accounts can't bring them, so stay.
+    if (/open \S+ once|use \S+ once|refreshes it when you use it|token expired/i.test(entry.error)) return { slot, used: 0, resetAt: null, unknown: true, hold: true };
     return { slot, used: 0, resetAt: null, unknown: true };
   }
   if (!entry || !pct.length) return { slot, used: 0, resetAt: null, unknown: true };

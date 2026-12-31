@@ -119,8 +119,9 @@ test('one failed check keeps the last known numbers: two full accounts never pin
   assert.equal(a.unknown, false);
   assert.equal(a.used, 100);
   assert.equal(decide({ accounts: [a, b], current: 2, now }).switchTo, null); // the 20:29 case: stay, don't jump to fayaz
-  // older than an hour, or its limit has reset since: genuinely unknown again
-  assert.equal(summarize(1, { at: now - 61 * 60e3, items: full('2027-01-08T08:10:40Z'), error: 'timed out' }, now).unknown, true);
+  // older than an hour (and not used up: a used-up window stays used up until it resets), or its limit has reset since: unknown again
+  assert.equal(summarize(1, { at: now - 61 * 60e3, items: [{ label: 'month', percentLeft: 40, resetsAt: '2027-01-08T08:10:40Z' }], error: 'timed out' }, now).unknown, true);
+  assert.equal(summarize(1, { at: now - 61 * 60e3, items: full('2027-01-08T08:10:40Z'), error: 'timed out' }, now).unknown, false);
   assert.equal(summarize(1, { at: now - 5 * 60e3, items: full('2026-12-20T16:00:00Z'), error: 'timed out' }, now).unknown, true);
 });
 
@@ -170,4 +171,22 @@ test('decide: everything past the limit, current used up -> the account that sti
   assert.match(d.reason, /6% still left/);
   // and from B it never goes back to the used-up A
   assert.equal(decide({ accounts: [a, b], current: 2, lastSwitchAt: now, now }).switchTo, null);
+});
+
+// Seen for real: Copilot's cache was deleted, so every check failed ("no Copilot cache yet (use copilot once)") and
+// auto mode hopped between the two accounts every 7 min. Both were known used up (chat 0% left) until Jan 1.
+test('decide: old used-up numbers still count until their reset; unreadable-until-used usage never rotates', () => {
+  const now = Date.parse('2026-12-31T15:00:00Z'), old = now - 4 * 24 * 3600e3;
+  const entry = { at: old, error: 'no Copilot cache yet (use copilot once)', items: [{ label: 'chat', percentLeft: 0, resetsAt: '2027-01-01T00:00:00.000Z' }, { label: 'completions', percentLeft: 100, resetsAt: '2027-01-01T00:00:00.000Z' }] };
+  const a = summarize(1, entry, now), b = summarize(2, entry, now);
+  assert.equal(a.unknown, false); assert.equal(a.used, 100);
+  const d = decide({ accounts: [a, b], current: 1, lastSwitchAt: null, now });
+  assert.equal(d.switchTo, null); assert.match(d.reason, /all accounts at the limit/);
+  // after the reset those numbers mean nothing
+  assert.equal(summarize(1, entry, Date.parse('2027-01-01T01:00:00Z')).unknown, true);
+  // no numbers at all, and they only come back when the tool is used: stay put instead of rotating
+  const none = { at: old, error: 'no Copilot cache yet (use copilot once)' };
+  const u1 = summarize(1, none, now), u2 = summarize(2, none, now);
+  assert.equal(u1.hold, true);
+  assert.equal(decide({ accounts: [u1, u2], current: 1, now, state: { unknownSince: { 1: now - 60 * 60e3 } } }).switchTo, null);
 });
